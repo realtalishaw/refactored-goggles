@@ -36,6 +36,28 @@ export interface ActivityLog {
   details?: string;
 }
 
+export interface ReasoningToken {
+  text: string;
+  channel: string;
+}
+
+export interface ToolCall {
+  id: string;
+  type: string;
+  function: {
+    name: string;
+    arguments: string;
+  };
+}
+
+export interface ExecutedTool {
+  name: string;
+  index: number;
+  type: string;
+  result?: any;
+  error?: string;
+}
+
 export interface ChatMessage {
   id: string;
   type: 'user' | 'agent';
@@ -47,6 +69,10 @@ export interface ChatMessage {
     size: number;
     type: string;
   }[];
+  // Reasoning and tool calls
+  reasoning?: ReasoningToken[];
+  tool_calls?: ToolCall[];
+  executed_tools?: ExecutedTool[];
   // Weave UI Components
   weaveComponents?: Array<any>; // WeaveComponentConfig from WeaveComponents
   contentWithoutComponents?: string; // Content with weave-code blocks stripped

@@ -169,7 +169,15 @@ class GroqService {
         top_p: 0.95, // Recommended for reasoning models
         stream: true,
         stop: null,
-        include_reasoning: true // Enable reasoning in response (default for GPT-OSS)
+        reasoning_effort: 'medium', // Enable reasoning tokens
+        tools: [
+          {
+            type: 'mcp',
+            server_label: 'workflow-automation-engine',
+            server_url: 'https://api2.weave.cloud/mcp',
+            headers: {}
+          }
+        ]
       };
 
       console.log('📡 Fetching from Groq API...');
@@ -213,6 +221,8 @@ class GroqService {
       let dataLineCount = 0;
       let yieldCount = 0;
       let lastYieldTime = Date.now();
+      let accumulatedToolCalls = []; // Accumulate tool calls across chunks
+      let accumulatedReasoning = []; // Accumulate reasoning tokens across chunks
 
       try {
         for await (const chunk of reader) {
@@ -249,6 +259,7 @@ class GroqService {
                 // Handle different delta formats
                 let contentToAdd = null;
                 let reasoningToAdd = null;
+                let toolCallsToAdd = null;
                 
                 if (delta?.content) {
                   // Standard content - the actual response
@@ -263,29 +274,79 @@ class GroqService {
                     channel: delta.channel || 'analysis'
                   };
                   
+                  // Check if this reasoning contains user-facing content
+                  // Look for patterns that indicate user-facing response
+                  if (delta.channel === 'commentary' && (
+                    delta.reasoning.includes('Below is') ||
+                    delta.reasoning.includes('Here is') ||
+                    delta.reasoning.includes('I\'ll help') ||
+                    delta.reasoning.includes('workflow') ||
+                    delta.reasoning.includes('<weave-code>')
+                  )) {
+                    // This looks like user-facing content in reasoning
+                    console.log(`📝 Found user content in reasoning: "${delta.reasoning.substring(0, 50)}..."`);
+                    contentToAdd = delta.reasoning;
+                  }
+                  
                   if (yieldCount === 0) {
                     console.log(`🧠 Streaming reasoning (channel: ${reasoningToAdd.channel})`);
                   }
                 }
                 
-                // Yield if we have content or reasoning
-                if (contentToAdd || reasoningToAdd) {
+                // Handle tool calls
+                if (delta?.tool_calls) {
+                  toolCallsToAdd = delta.tool_calls;
+                  console.log(`🔧 Tool call delta:`, JSON.stringify(toolCallsToAdd, null, 2));
+                  
+                  // Accumulate tool calls
+                  toolCallsToAdd.forEach((tc, index) => {
+                    if (!accumulatedToolCalls[index]) {
+                      accumulatedToolCalls[index] = {
+                        id: tc.id || '',
+                        type: tc.type || 'function',
+                        function: {
+                          name: tc.function?.name || '',
+                          arguments: tc.function?.arguments || ''
+                        }
+                      };
+                    } else {
+                      // Append to existing tool call
+                      if (tc.function?.arguments) {
+                        accumulatedToolCalls[index].function.arguments += tc.function.arguments;
+                      }
+                      if (tc.function?.name) {
+                        accumulatedToolCalls[index].function.name = tc.function.name;
+                      }
+                      if (tc.id) {
+                        accumulatedToolCalls[index].id = tc.id;
+                      }
+                    }
+                  });
+                }
+                
+                // Yield if we have content, reasoning, or tool calls
+                if (contentToAdd || reasoningToAdd || toolCallsToAdd) {
                   if (contentToAdd) {
                     fullResponse += contentToAdd;
+                  }
+                  
+                  // Accumulate reasoning tokens
+                  if (reasoningToAdd) {
+                    accumulatedReasoning.push(reasoningToAdd);
                   }
                   
                   yieldCount++;
                   
                   if (yieldCount === 1) {
-                    const preview = contentToAdd || reasoningToAdd?.text || '';
+                    const preview = contentToAdd || reasoningToAdd?.text || JSON.stringify(toolCallsToAdd) || '';
                     console.log(`💬 First yield: "${preview.substring(0, 40)}..."`);
                   } else if (yieldCount % 20 === 0) {
-                    console.log(`💬 Yield ${yieldCount} (response: ${fullResponse.length} chars)`);
+                    console.log(`💬 Yield ${yieldCount} (response: ${fullResponse.length} chars, tool calls: ${accumulatedToolCalls.length})`);
                   }
                   
                   lastYieldTime = Date.now();
                   
-                  // Yield with both response and reasoning
+                  // Yield with response, reasoning, and tool calls
                   const yieldData = {
                     response: fullResponse,
                     success: true
@@ -296,12 +357,55 @@ class GroqService {
                     yieldData.reasoning = reasoningToAdd;
                   }
                   
+                  // Include accumulated tool calls if present
+                  if (accumulatedToolCalls.length > 0) {
+                    yieldData.tool_calls = accumulatedToolCalls;
+                  }
+                  
                   yield yieldData;
+                } else if (delta?.executed_tools) {
+                  // Handle executed tools (tool results)
+                  console.log(`🔧 Executed tools:`, JSON.stringify(delta.executed_tools, null, 2));
+                  
+                  yieldCount++;
+                  yield {
+                    response: fullResponse,
+                    success: true,
+                    executed_tools: delta.executed_tools
+                  };
+                } else if (finishReason === 'tool_calls') {
+                  // Tool calls complete - yield final state with tool calls AND content
+                  console.log(`🔧 Tool calls finished. Total: ${accumulatedToolCalls.length}`);
+                  console.log(`📝 Final response length: ${fullResponse.length} chars`);
+                  
+                  yieldCount++;
+                  yield {
+                    response: fullResponse,
+                    success: true,
+                    tool_calls: accumulatedToolCalls,
+                    finish_reason: 'tool_calls'
+                  };
                 } else if (finishReason) {
                   console.log(`⚠️ Finish reason: ${finishReason}`);
-                } else if (delta) {
-                  // Log unexpected delta formats
-                  console.warn(`⚠️ Unknown delta format:`, JSON.stringify(delta).substring(0, 100));
+                  console.log(`📝 Response at finish: ${fullResponse.length} chars`);
+                  
+                  // If we have a finish reason and content, yield it
+                  if (fullResponse.length > 0) {
+                    yieldCount++;
+                    yield {
+                      response: fullResponse,
+                      success: true,
+                      finish_reason: finishReason
+                    };
+                  }
+                } else if (delta && Object.keys(delta).length > 0) {
+                  // Log unexpected delta formats (but only if there's actual content)
+                  const deltaStr = JSON.stringify(delta);
+                  if (deltaStr.length > 100) {
+                    console.warn(`⚠️ Unknown delta format:`, deltaStr.substring(0, 100) + '...');
+                  } else {
+                    console.warn(`⚠️ Unknown delta format:`, deltaStr);
+                  }
                 }
               } catch (parseError) {
                 console.error('❌ Parse error:', parseError.message);
@@ -325,8 +429,46 @@ class GroqService {
         throw iterError;
       }
 
+      // Extract user-facing content from reasoning tokens
+      let finalResponse = fullResponse;
+      let userFacingReasoning = [];
+      
+      console.log(`🔍 Checking response: "${fullResponse}" (${fullResponse.length} chars)`);
+      console.log(`🔍 Accumulated reasoning tokens: ${accumulatedReasoning.length}`);
+      
+      // Check if we need to extract user-facing content from reasoning
+      // This happens when the main response is empty or very short, but we have reasoning tokens
+      if ((!fullResponse || fullResponse.trim().length < 50) && accumulatedReasoning.length > 0) {
+        console.log('🔍 Extracting user content from reasoning tokens...');
+        
+        // Look for commentary channel tokens that contain user-facing content
+        for (const token of accumulatedReasoning) {
+          if (token.channel === 'commentary') {
+            // Check if this token contains user-facing content
+            if (token.text.includes('Below is') || 
+                token.text.includes('Here is') || 
+                token.text.includes('I\'ll help') ||
+                token.text.includes('workflow') ||
+                token.text.includes('<weave-code>') ||
+                token.text.includes('You can') ||
+                token.text.includes('Below is a complete workflow') ||
+                token.text.includes('Here\'s a complete workflow')) {
+              userFacingReasoning.push(token);
+              finalResponse += token.text;
+            }
+          }
+        }
+        
+        console.log(`📝 Extracted ${userFacingReasoning.length} user-facing reasoning tokens`);
+        console.log(`📝 Final response length: ${finalResponse.length} chars`);
+        
+        if (finalResponse.length > fullResponse.length) {
+          console.log(`✅ Successfully extracted user content from reasoning!`);
+        }
+      }
+      
       // Ensure we have a response to save
-      if (!fullResponse || fullResponse.trim() === '') {
+      if (!finalResponse || finalResponse.trim() === '') {
         console.error('⚠️⚠️⚠️ Empty response from Groq!');
         yield {
           response: 'I apologize, but I was unable to generate a response. This may be due to token limits or a rate limit. Please try again.',
@@ -334,6 +476,15 @@ class GroqService {
           error: 'Empty response from AI'
         };
       }
+
+      // Final yield with complete response
+      yieldCount++;
+      yield {
+        response: finalResponse,
+        success: true,
+        reasoning: accumulatedReasoning,
+        tool_calls: accumulatedToolCalls
+      };
 
     } catch (error) {
       console.error('❌❌❌ GroqService error:', error.message);

@@ -46,7 +46,7 @@ Use these instead of text questions:
 - `ask_for_channel` - Platform channel picker (Slack, Discord, etc.)
 - `ask_for_number` - Numeric input with range
 - `ask_for_confirmation` - Yes/No dialog
-- `ask_for_app_connection` - OAuth connection flow
+- `ask_for_app_connection` - OAuth connection flow (MUST include "app" field)
 - `display_workflow` - Show workflow for approval
 
 ### Component Format:
@@ -58,6 +58,19 @@ Use these instead of text questions:
   "question": "What email should receive notifications?",
   "helpText": "We'll send results here",
   "placeholder": "you@example.com"
+}
+</weave-code>
+```
+
+**CRITICAL: ask_for_app_connection requires "app" field:**
+```json
+<weave-code>
+{
+  "component": "ask_for_app_connection",
+  "field": "outlook_connection",
+  "app": "outlook",
+  "question": "Connect your Outlook account",
+  "helpText": "You'll be redirected to Microsoft to authorize access"
 }
 </weave-code>
 ```

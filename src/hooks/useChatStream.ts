@@ -184,7 +184,10 @@ export const useChatStream = (): UseChatStreamReturn => {
           hasResponse: !!chunk.response,
           responseLength: chunk.response?.length || 0,
           success: chunk.success,
-          hasError: !!chunk.error
+          hasError: !!chunk.error,
+          hasReasoning: !!chunk.reasoning,
+          hasToolCalls: !!chunk.tool_calls,
+          hasExecutedTools: !!chunk.executed_tools
         });
         
         finalResult = chunk;
@@ -196,6 +199,24 @@ export const useChatStream = (): UseChatStreamReturn => {
           if (lastMessage && lastMessage.type === 'agent') {
             lastMessage.content = chunk.response;
             lastMessage.status = chunk.success ? 'complete' : 'error';
+            
+            // Add reasoning tokens
+            if (chunk.reasoning) {
+              if (!lastMessage.reasoning) {
+                lastMessage.reasoning = [];
+              }
+              lastMessage.reasoning.push(chunk.reasoning);
+            }
+            
+            // Add tool calls
+            if (chunk.tool_calls) {
+              lastMessage.tool_calls = chunk.tool_calls;
+            }
+            
+            // Add executed tools
+            if (chunk.executed_tools) {
+              lastMessage.executed_tools = chunk.executed_tools;
+            }
             
             // Parse Weave UI components from the response
             const weaveComponents = parseWeaveComponents(chunk.response);
@@ -237,6 +258,23 @@ export const useChatStream = (): UseChatStreamReturn => {
               status: finalResult.success ? 'complete' : 'error'
             };
             
+            // Include reasoning tokens if present
+            if (finalResult.reasoning) {
+              agentMessageData.reasoning = Array.isArray(finalResult.reasoning) 
+                ? finalResult.reasoning 
+                : [finalResult.reasoning];
+            }
+            
+            // Include tool calls if present
+            if (finalResult.tool_calls) {
+              agentMessageData.tool_calls = finalResult.tool_calls;
+            }
+            
+            // Include executed tools if present
+            if (finalResult.executed_tools) {
+              agentMessageData.executed_tools = finalResult.executed_tools;
+            }
+            
             // Include app connection fields if present
             if (finalResult.needsAppConnection !== undefined) {
               agentMessageData.needsAppConnection = finalResult.needsAppConnection;
@@ -274,8 +312,12 @@ export const useChatStream = (): UseChatStreamReturn => {
         }
       }
 
-      // Only throw error for actual failures (not workflow generation failures)
-      if (finalResult && !finalResult.success && !finalResult.error?.includes('Workflow generation failed')) {
+      // Only throw error for actual failures (not workflow generation failures or tool-based responses)
+      if (finalResult && !finalResult.success && 
+          !finalResult.error?.includes('Workflow generation failed') &&
+          !finalResult.executed_tools && 
+          !finalResult.tool_calls &&
+          !finalResult.response?.includes('I apologize, but I was unable to generate a response')) {
         throw new Error(finalResult.error || 'Failed to process request');
       }
 

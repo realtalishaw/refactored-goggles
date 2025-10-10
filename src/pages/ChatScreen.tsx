@@ -7,6 +7,9 @@ import Sidebar from '../components/Sidebar';
 import AppConnectionCard from '../components/AppConnectionCard';
 import WorkflowVisualizer from '../components/WorkflowVisualizer';
 import MessageFeedback from '../components/MessageFeedback';
+import { ReasoningDisplay } from '../components/ReasoningDisplay';
+import { ToolCallsDisplay } from '../components/ToolCallsDisplay';
+import { ExecutedToolsDisplay } from '../components/ExecutedToolsDisplay';
 import type { ChatMessage } from '../types';
 import { useUserSync } from '../hooks/useUserSync';
 import { useChatStream } from '../hooks/useChatStream';
@@ -805,25 +808,6 @@ const ChatScreen = () => {
                 >
                   {message.type === 'agent' && (
                     <div>
-                      {/* Show reasoning if available */}
-                      {message.reasoning && message.reasoning.length > 0 && (
-                        <details className="mb-4 bg-gray-50 border border-gray-200 rounded-lg overflow-hidden">
-                          <summary className="px-4 py-2 cursor-pointer hover:bg-gray-100 flex items-center gap-2 text-sm font-medium text-gray-700">
-                            <span className="text-lg">🧠</span>
-                            <span>View reasoning process ({message.reasoning.length} steps)</span>
-                          </summary>
-                          <div className="px-4 py-3 bg-white border-t border-gray-200 max-h-64 overflow-y-auto">
-                            <div className="space-y-1 text-xs font-mono text-gray-600">
-                              {message.reasoning.map((step, idx) => (
-                                <div key={idx} className="flex gap-2">
-                                  <span className="text-gray-400">{idx + 1}.</span>
-                                  <span className={step.channel === 'commentary' ? 'text-blue-600' : ''}>{step.text}</span>
-                                </div>
-                              ))}
-                            </div>
-                          </div>
-                        </details>
-                      )}
                       
                       <div className="flex items-start space-x-3">
                         <div className="w-8 h-8 bg-gray-600 rounded-full flex items-center justify-center flex-shrink-0 mt-1">
@@ -898,6 +882,21 @@ const ChatScreen = () => {
                           </div>
                         )}
                       </div>
+                      
+                      {/* Display Reasoning Tokens */}
+                      {message.reasoning && message.reasoning.length > 0 && (
+                        <ReasoningDisplay reasoning={message.reasoning} />
+                      )}
+                      
+                      {/* Display Tool Calls */}
+                      {message.tool_calls && message.tool_calls.length > 0 && (
+                        <ToolCallsDisplay toolCalls={message.tool_calls} />
+                      )}
+                      
+                      {/* Display Executed Tools Results */}
+                      {message.executed_tools && message.executed_tools.length > 0 && (
+                        <ExecutedToolsDisplay executedTools={message.executed_tools} />
+                      )}
                       
                       {/* Render Weave UI Components */}
                       {message.weaveComponents && message.weaveComponents.length > 0 && (
