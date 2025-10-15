@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { WeaveComponentProps, AskForEmailComponent } from './types';
+import type { WeaveComponentProps, AskForEmailComponent } from './types';
 import { Mail } from 'lucide-react';
 
 /**

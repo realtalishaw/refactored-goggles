@@ -1,88 +1,138 @@
-const Database = require('better-sqlite3');
-const path = require('path');
+const { getSupabaseClient } = require('./supabase.cjs');
 
-const dbPath = path.join(process.cwd(), 'weave.db');
-const db = new Database(dbPath);
-
-const createAuthConfig = (data) => {
-  const stmt = db.prepare(`
-    INSERT INTO auth_configs (
-      composio_auth_config_id, toolkit_slug, toolkit_name, 
-      auth_scheme, is_composio_managed
-    ) VALUES (?, ?, ?, ?, ?)
-  `);
+const createAuthConfig = async (data) => {
+  const supabase = getSupabaseClient();
   
-  const result = stmt.run(
-    data.composio_auth_config_id,
-    data.toolkit_slug,
-    data.toolkit_name,
-    data.auth_scheme,
-    data.is_composio_managed !== undefined ? (data.is_composio_managed ? 1 : 0) : 1
-  );
+  const { data: config, error } = await supabase
+    .from('auth_configs')
+    .insert({
+      composio_auth_config_id: data.composio_auth_config_id,
+      toolkit_slug: data.toolkit_slug,
+      toolkit_name: data.toolkit_name,
+      auth_scheme: data.auth_scheme,
+      is_composio_managed: data.is_composio_managed !== undefined ? data.is_composio_managed : true
+    })
+    .select()
+    .single();
   
-  return getAuthConfigById(result.lastInsertRowid);
+  if (error) {
+    throw new Error(`Failed to create auth config: ${error.message}`);
+  }
+  
+  return config;
 };
 
-const getAuthConfigById = (id) => {
-  const stmt = db.prepare('SELECT * FROM auth_configs WHERE id = ?');
-  const config = stmt.get(id);
+const getAuthConfigById = async (id) => {
+  const supabase = getSupabaseClient();
   
-  if (!config) {
+  const { data: config, error } = await supabase
+    .from('auth_configs')
+    .select('*')
+    .eq('id', id)
+    .single();
+  
+  if (error) {
     throw new Error('Auth config not found');
   }
   
   return config;
 };
 
-const getAuthConfigByComposioId = (composioAuthConfigId) => {
-  const stmt = db.prepare('SELECT * FROM auth_configs WHERE composio_auth_config_id = ?');
-  return stmt.get(composioAuthConfigId);
+const getAuthConfigByComposioId = async (composioAuthConfigId) => {
+  const supabase = getSupabaseClient();
+  
+  const { data: config, error } = await supabase
+    .from('auth_configs')
+    .select('*')
+    .eq('composio_auth_config_id', composioAuthConfigId)
+    .single();
+  
+  if (error && error.code !== 'PGRST116') {
+    throw new Error(`Failed to get auth config: ${error.message}`);
+  }
+  
+  return config;
 };
 
-const getAuthConfigByToolkitSlug = (toolkitSlug) => {
-  const stmt = db.prepare('SELECT * FROM auth_configs WHERE toolkit_slug = ?');
-  return stmt.get(toolkitSlug);
+const getAuthConfigByToolkitSlug = async (toolkitSlug) => {
+  const supabase = getSupabaseClient();
+  
+  const { data: config, error } = await supabase
+    .from('auth_configs')
+    .select('*')
+    .eq('toolkit_slug', toolkitSlug)
+    .single();
+  
+  if (error && error.code !== 'PGRST116') {
+    throw new Error(`Failed to get auth config: ${error.message}`);
+  }
+  
+  return config;
 };
 
-const getAllAuthConfigs = () => {
-  const stmt = db.prepare('SELECT * FROM auth_configs ORDER BY created_at DESC');
-  return stmt.all();
+const getAllAuthConfigs = async () => {
+  const supabase = getSupabaseClient();
+  
+  const { data: configs, error } = await supabase
+    .from('auth_configs')
+    .select('*')
+    .order('created_at', { ascending: false });
+  
+  if (error) {
+    throw new Error(`Failed to get all auth configs: ${error.message}`);
+  }
+  
+  return configs || [];
 };
 
-const updateAuthConfig = (id, data) => {
-  const fields = [];
-  const values = [];
+const updateAuthConfig = async (id, data) => {
+  const updateFields = {};
   
   if (data.toolkit_name !== undefined) {
-    fields.push('toolkit_name = ?');
-    values.push(data.toolkit_name);
+    updateFields.toolkit_name = data.toolkit_name;
   }
   
   if (data.auth_scheme !== undefined) {
-    fields.push('auth_scheme = ?');
-    values.push(data.auth_scheme);
+    updateFields.auth_scheme = data.auth_scheme;
   }
   
   if (data.is_composio_managed !== undefined) {
-    fields.push('is_composio_managed = ?');
-    values.push(data.is_composio_managed ? 1 : 0);
+    updateFields.is_composio_managed = data.is_composio_managed;
   }
   
-  if (fields.length === 0) {
+  if (Object.keys(updateFields).length === 0) {
     return getAuthConfigById(id);
   }
   
-  values.push(id);
-  const stmt = db.prepare(`UPDATE auth_configs SET ${fields.join(', ')} WHERE id = ?`);
-  stmt.run(...values);
+  const supabase = getSupabaseClient();
   
-  return getAuthConfigById(id);
+  const { data: config, error } = await supabase
+    .from('auth_configs')
+    .update(updateFields)
+    .eq('id', id)
+    .select()
+    .single();
+  
+  if (error) {
+    throw new Error('Auth config not found');
+  }
+  
+  return config;
 };
 
-const deleteAuthConfig = (id) => {
-  const stmt = db.prepare('DELETE FROM auth_configs WHERE id = ?');
-  const result = stmt.run(id);
-  return result.changes > 0;
+const deleteAuthConfig = async (id) => {
+  const supabase = getSupabaseClient();
+  
+  const { error } = await supabase
+    .from('auth_configs')
+    .delete()
+    .eq('id', id);
+  
+  if (error) {
+    throw new Error(`Failed to delete auth config: ${error.message}`);
+  }
+  
+  return true;
 };
 
 module.exports = {

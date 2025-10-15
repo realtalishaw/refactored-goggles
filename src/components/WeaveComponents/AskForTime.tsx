@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { WeaveComponentProps, AskForTimeComponent } from './types';
+import type { WeaveComponentProps, AskForTimeComponent } from './types';
 import { Clock } from 'lucide-react';
 
 /**

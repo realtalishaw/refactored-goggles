@@ -1,4 +1,4 @@
-import { WorkflowSuggestion } from '../services/workflowProcessor';
+import type { WorkflowSuggestion } from '../services/workflowProcessor';
 
 export interface WorkflowStep {
   id: string;

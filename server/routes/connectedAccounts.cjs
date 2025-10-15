@@ -9,7 +9,7 @@ const {
  * GET /api/connected-accounts?userId=<userId>
  * Get all connected accounts for a user
  */
-router.get('/', (req, res) => {
+router.get('/', async (req, res) => {
   try {
     const { userId } = req.query;
     
@@ -17,7 +17,7 @@ router.get('/', (req, res) => {
       return res.status(400).json({ error: 'userId is required' });
     }
     
-    const connectedAccounts = getConnectedAccountsByUserId(parseInt(userId));
+    const connectedAccounts = await getConnectedAccountsByUserId(parseInt(userId));
     res.json(connectedAccounts);
   } catch (error) {
     console.error('Error fetching connected accounts:', error);
@@ -29,11 +29,11 @@ router.get('/', (req, res) => {
  * GET /api/connected-accounts/:userId/:toolkitSlug
  * Get a specific connected account for a user and toolkit
  */
-router.get('/:userId/:toolkitSlug', (req, res) => {
+router.get('/:userId/:toolkitSlug', async (req, res) => {
   try {
     const { userId, toolkitSlug } = req.params;
     
-    const connectedAccount = getConnectedAccountByUserAndToolkit(
+    const connectedAccount = await getConnectedAccountByUserAndToolkit(
       parseInt(userId), 
       toolkitSlug
     );

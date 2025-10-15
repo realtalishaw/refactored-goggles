@@ -25,17 +25,17 @@ const {
 } = require('../../src/database/connectedAccountService.cjs');
 
 // Get all chats for a user
-router.get('/api/users/:clerk_user_id/chats', (req, res) => {
+router.get('/api/users/:clerk_user_id/chats', async (req, res) => {
   try {
     const { clerk_user_id } = req.params;
     
     // Get user from our database
-    const user = getUserByClerkId(clerk_user_id);
+    const user = await getUserByClerkId(clerk_user_id);
     if (!user) {
       return res.status(404).json({ error: 'User not found' });
     }
     
-    const chats = getRecentChatsWithMessageCount(user.id, 20);
+    const chats = await getRecentChatsWithMessageCount(user.id, 20);
     res.json({ chats, total: chats.length });
   } catch (error) {
     console.error('Error fetching chats:', error);
@@ -50,7 +50,7 @@ router.post('/api/users/:clerk_user_id/chats', async (req, res) => {
     const { name, initialMessage } = req.body;
     
     // Get user from our database
-    const user = getUserByClerkId(clerk_user_id);
+    const user = await getUserByClerkId(clerk_user_id);
     if (!user) {
       return res.status(404).json({ error: 'User not found' });
     }
@@ -70,7 +70,7 @@ router.post('/api/users/:clerk_user_id/chats', async (req, res) => {
       chatName = 'New Chat';
     }
     
-    const chat = createChat(user.id, chatName);
+    const chat = await createChat(user.id, chatName);
     res.status(201).json(chat);
   } catch (error) {
     console.error('Error creating chat:', error);
@@ -79,23 +79,23 @@ router.post('/api/users/:clerk_user_id/chats', async (req, res) => {
 });
 
 // Get a specific chat with messages
-router.get('/api/chats/:chatId', (req, res) => {
+router.get('/api/chats/:chatId', async (req, res) => {
   try {
     const { chatId } = req.params;
     
-    const chat = getChatById(chatId);
+    const chat = await getChatById(chatId);
     if (!chat) {
       return res.status(404).json({ error: 'Chat not found' });
     }
     
-    let messages = getChatMessagesByChatId(chatId);
+    let messages = await getChatMessagesByChatId(chatId);
     
     console.log('=== LOADING CHAT ===');
     console.log('Chat ID:', chatId);
     console.log('Number of messages:', messages.length);
     
     // Get connected accounts for the user to re-check app connections
-    const connectedAccounts = getConnectedAccountsByUserId(chat.user_id);
+    const connectedAccounts = await getConnectedAccountsByUserId(chat.user_id);
     const connectedSlugs = connectedAccounts.map(acc => acc.toolkit_slug.toLowerCase());
     console.log('User connected apps:', connectedSlugs);
     
@@ -165,7 +165,7 @@ router.get('/api/chats/:chatId', (req, res) => {
 });
 
 // Update chat name
-router.put('/api/chats/:chatId', (req, res) => {
+router.put('/api/chats/:chatId', async (req, res) => {
   try {
     const { chatId } = req.params;
     const { name } = req.body;
@@ -174,7 +174,7 @@ router.put('/api/chats/:chatId', (req, res) => {
       return res.status(400).json({ error: 'Chat name is required' });
     }
     
-    const updatedChat = updateChatName(chatId, name);
+    const updatedChat = await updateChatName(chatId, name);
     if (!updatedChat) {
       return res.status(404).json({ error: 'Chat not found' });
     }
@@ -187,11 +187,11 @@ router.put('/api/chats/:chatId', (req, res) => {
 });
 
 // Delete a chat
-router.delete('/api/chats/:chatId', (req, res) => {
+router.delete('/api/chats/:chatId', async (req, res) => {
   try {
     const { chatId } = req.params;
     
-    const deleted = deleteChat(chatId);
+    const deleted = await deleteChat(chatId);
     if (!deleted) {
       return res.status(404).json({ error: 'Chat not found' });
     }
@@ -204,7 +204,7 @@ router.delete('/api/chats/:chatId', (req, res) => {
 });
 
 // Create a new message in a chat
-router.post('/api/chats/:chatId/messages', (req, res) => {
+router.post('/api/chats/:chatId/messages', async (req, res) => {
   try {
     const { chatId } = req.params;
     const { type, content, status = 'complete', files, selected_apps, needsAppConnection, unconnectedApps, connectedApps, workflowData } = req.body;
@@ -244,7 +244,7 @@ router.post('/api/chats/:chatId/messages', (req, res) => {
     console.log('Metadata to save:', metadata);
     console.log('Metadata keys count:', Object.keys(metadata).length);
     
-    const message = createChatMessage(chatId, type, content, status, files, Object.keys(metadata).length > 0 ? metadata : null);
+    const message = await createChatMessage(chatId, type, content, status, files, Object.keys(metadata).length > 0 ? metadata : null);
     console.log('Message created with ID:', message.id);
     
     res.status(201).json(message);
@@ -255,7 +255,7 @@ router.post('/api/chats/:chatId/messages', (req, res) => {
 });
 
 // Update message status (for streaming)
-router.put('/api/messages/:messageId/status', (req, res) => {
+router.put('/api/messages/:messageId/status', async (req, res) => {
   try {
     const { messageId } = req.params;
     const { status } = req.body;
@@ -268,7 +268,7 @@ router.put('/api/messages/:messageId/status', (req, res) => {
       return res.status(400).json({ error: 'Invalid status' });
     }
     
-    const message = updateMessageStatus(messageId, status);
+    const message = await updateMessageStatus(messageId, status);
     if (!message) {
       return res.status(404).json({ error: 'Message not found' });
     }
@@ -281,7 +281,7 @@ router.put('/api/messages/:messageId/status', (req, res) => {
 });
 
 // Update message content (for streaming)
-router.put('/api/messages/:messageId/content', (req, res) => {
+router.put('/api/messages/:messageId/content', async (req, res) => {
   try {
     const { messageId } = req.params;
     const { content } = req.body;
@@ -290,7 +290,7 @@ router.put('/api/messages/:messageId/content', (req, res) => {
       return res.status(400).json({ error: 'Content is required' });
     }
     
-    const message = updateMessageContent(messageId, content);
+    const message = await updateMessageContent(messageId, content);
     if (!message) {
       return res.status(404).json({ error: 'Message not found' });
     }

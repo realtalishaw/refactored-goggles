@@ -4,7 +4,8 @@ import { useNavigate } from 'react-router-dom';
 import Sidebar from '../components/Sidebar';
 import WorkflowVisualizer from '../components/WorkflowVisualizer';
 import WorkflowFeedback from '../components/WorkflowFeedback';
-import { transformWorkflowToVisualizerData, WorkflowVisualizerData } from '../utils/workflowTransformer';
+import { transformWorkflowToVisualizerData } from '../utils/workflowTransformer';
+import type { WorkflowVisualizerData } from '../utils/workflowTransformer';
 
 // Compact Workflow Input Editor Component
 interface WorkflowInputEditorProps {

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { WeaveComponentProps, AskForTextComponent } from './types';
+import type { WeaveComponentProps, AskForTextComponent } from './types';
 import { MessageSquare } from 'lucide-react';
 
 /**

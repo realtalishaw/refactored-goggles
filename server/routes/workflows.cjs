@@ -41,7 +41,7 @@ router.post('/api/workflows', async (req, res) => {
     }
     
     // Get user from database
-    const user = getUserByClerkId(clerk_user_id);
+    const user = await getUserByClerkId(clerk_user_id);
     if (!user) {
       return res.status(404).json({ error: 'User not found' });
     }
@@ -51,7 +51,7 @@ router.post('/api/workflows', async (req, res) => {
     console.log('Creating workflow without parsing nodes - will parse during execution');
     
     // Create workflow in database with empty auth mapping initially
-    const workflow = createWorkflow({
+    const workflow = await createWorkflow({
       user_id: user.id,
       suggestion_id: suggestion_id, // This will be used as the primary key (UUID)
       title: title || 'Untitled Workflow',
@@ -98,12 +98,12 @@ router.get('/api/workflows', async (req, res) => {
       return res.status(400).json({ error: 'clerk_user_id is required' });
     }
     
-    const user = getUserByClerkId(clerk_user_id);
+    const user = await getUserByClerkId(clerk_user_id);
     if (!user) {
       return res.status(404).json({ error: 'User not found' });
     }
     
-    const workflows = getWorkflowsWithLatestExecutions(user.id);
+    const workflows = await getWorkflowsWithLatestExecutions(user.id);
     
     res.json({
       success: true,
@@ -123,7 +123,7 @@ router.get('/api/workflows', async (req, res) => {
 router.get('/api/workflows/:id', async (req, res) => {
   try {
     const { id } = req.params;
-    const workflow = getWorkflowWithLatestExecution(id);
+    const workflow = await getWorkflowWithLatestExecution(id);
     
     if (!workflow) {
       return res.status(404).json({ error: 'Workflow not found' });
@@ -157,13 +157,13 @@ router.put('/api/workflows/:id/inputs', async (req, res) => {
       return res.status(400).json({ error: 'user_inputs is required' });
     }
     
-    const workflow = getWorkflowById(id);
+    const workflow = await getWorkflowById(id);
     if (!workflow) {
       return res.status(404).json({ error: 'Workflow not found' });
     }
     
     // Update workflow inputs
-    const updatedWorkflow = updateWorkflowInputs(id, user_inputs);
+    const updatedWorkflow = await updateWorkflowInputs(id, user_inputs);
     
     if (!updatedWorkflow) {
       return res.status(500).json({ error: 'Failed to update workflow inputs' });
@@ -199,7 +199,7 @@ router.post('/api/workflows/:id/execute', async (req, res) => {
       return res.status(400).json({ error: 'clerk_user_id is required' });
     }
     
-    const workflow = getWorkflowById(id);
+    const workflow = await getWorkflowById(id);
     if (!workflow) {
       return res.status(404).json({ error: 'Workflow not found' });
     }
@@ -214,7 +214,7 @@ router.post('/api/workflows/:id/execute', async (req, res) => {
       });
     
     // Get the latest execution for this workflow to return the ID
-    const executions = getExecutionsByWorkflowId(workflow.id);
+    const executions = await getExecutionsByWorkflowId(workflow.id);
     const latestExecution = executions && executions.length > 0 ? executions[executions.length - 1] : null;
     
     if (!latestExecution) {
@@ -244,7 +244,7 @@ router.get('/api/workflows/:id/executions', async (req, res) => {
     const { id } = req.params;
     const { limit } = req.query;
     
-    const executions = getExecutionsByWorkflowId(
+    const executions = await getExecutionsByWorkflowId(
       id, 
       limit ? parseInt(limit) : 10
     );
@@ -268,12 +268,12 @@ router.get('/api/executions/:id', async (req, res) => {
   try {
     const { id } = req.params;
     
-    const execution = getExecutionById(parseInt(id));
+    const execution = await getExecutionById(parseInt(id));
     if (!execution) {
       return res.status(404).json({ error: 'Execution not found' });
     }
     
-    const steps = getExecutionStepsByExecutionId(parseInt(id));
+    const steps = await getExecutionStepsByExecutionId(parseInt(id));
     
     res.json({
       success: true,
@@ -302,7 +302,7 @@ router.post('/api/webhooks/trigger/:workflowId', async (req, res) => {
     console.log('Workflow ID:', workflowId);
     console.log('Trigger Data:', JSON.stringify(triggerData, null, 2));
     
-    const workflow = getWorkflowById(parseInt(workflowId));
+    const workflow = await getWorkflowById(parseInt(workflowId));
     if (!workflow) {
       console.error('Workflow not found:', workflowId);
       return res.status(404).json({ error: 'Workflow not found' });
@@ -310,7 +310,7 @@ router.post('/api/webhooks/trigger/:workflowId', async (req, res) => {
     
     // Get user's Clerk ID from workflow
     const { getUserById } = require('../../src/database/userService.cjs');
-    const user = getUserById(workflow.user_id);
+    const user = await getUserById(workflow.user_id);
     
     if (!user) {
       console.error('User not found for workflow');
@@ -348,7 +348,7 @@ router.delete('/api/workflows/:id', async (req, res) => {
   try {
     const { id } = req.params;
     
-    const workflow = getWorkflowById(id);
+    const workflow = await getWorkflowById(id);
     if (!workflow) {
       return res.status(404).json({ error: 'Workflow not found' });
     }
@@ -382,12 +382,12 @@ router.delete('/api/workflows/:id', async (req, res) => {
  * PUT /api/workflows/:id
  * Update workflow data and user inputs
  */
-router.put('/api/workflows/:id', (req, res) => {
+router.put('/api/workflows/:id', async (req, res) => {
   try {
     const { id } = req.params;
     const { workflow_data, user_inputs, title, description } = req.body;
     
-    const workflow = getWorkflowById(id);
+    const workflow = await getWorkflowById(id);
     if (!workflow) {
       return res.status(404).json({ error: 'Workflow not found' });
     }
@@ -398,7 +398,7 @@ router.put('/api/workflows/:id', (req, res) => {
     if (title !== undefined) updateData.title = title;
     if (description !== undefined) updateData.description = description;
     
-    const updatedWorkflow = updateWorkflowData(id, updateData);
+    const updatedWorkflow = await updateWorkflowData(id, updateData);
     
     res.json({
       success: true,
@@ -416,7 +416,7 @@ router.put('/api/workflows/:id', (req, res) => {
  * PUT /api/workflows/:id/status
  * Update workflow status
  */
-router.put('/api/workflows/:id/status', (req, res) => {
+router.put('/api/workflows/:id/status', async (req, res) => {
   try {
     const { id } = req.params;
     const { status } = req.body;
@@ -425,7 +425,7 @@ router.put('/api/workflows/:id/status', (req, res) => {
       return res.status(400).json({ error: 'Invalid status. Must be one of: active, paused, testing, error' });
     }
     
-    const workflow = getWorkflowById(id);
+    const workflow = await getWorkflowById(id);
     if (!workflow) {
       return res.status(404).json({ error: 'Workflow not found' });
     }
@@ -448,17 +448,17 @@ router.put('/api/workflows/:id/status', (req, res) => {
  * GET /api/executions/:id
  * Get execution details with all steps
  */
-router.get('/api/executions/:id', (req, res) => {
+router.get('/api/executions/:id', async (req, res) => {
   try {
     const { id } = req.params;
-    const execution = getExecutionById(parseInt(id));
+    const execution = await getExecutionById(parseInt(id));
     
     if (!execution) {
       return res.status(404).json({ error: 'Execution not found' });
     }
     
     // Get all steps for this execution
-    const steps = getExecutionStepsByExecutionId(execution.id);
+    const steps = await getExecutionStepsByExecutionId(execution.id);
     
     res.json({
       success: true,

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { WeaveComponentProps, AskForConfirmationComponent } from './types';
+import type { WeaveComponentProps, AskForConfirmationComponent } from './types';
 import { AlertCircle } from 'lucide-react';
 
 /**

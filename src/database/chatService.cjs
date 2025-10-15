@@ -1,161 +1,224 @@
-const db = require('./db.cjs');
+const { getSupabaseClient } = require('./supabase.cjs');
 
 // Create a new chat
-const createChat = (userId, name) => {
-  const stmt = db.prepare(`
-    INSERT INTO chats (user_id, name)
-    VALUES (?, ?)
-  `);
+const createChat = async (userId, name) => {
+  const supabase = getSupabaseClient();
   
-  const result = stmt.run(userId, name);
-  return getChatById(result.lastInsertRowid);
+  const { data, error } = await supabase
+    .from('chats')
+    .insert({
+      user_id: userId,
+      name
+    })
+    .select()
+    .single();
+  
+  if (error) {
+    throw new Error(`Failed to create chat: ${error.message}`);
+  }
+  
+  return data;
 };
 
 // Get chat by ID
-const getChatById = (id) => {
-  const stmt = db.prepare(`
-    SELECT * FROM chats WHERE id = ?
-  `);
+const getChatById = async (id) => {
+  const supabase = getSupabaseClient();
   
-  return stmt.get(id);
+  const { data, error } = await supabase
+    .from('chats')
+    .select('*')
+    .eq('id', id)
+    .single();
+  
+  if (error && error.code !== 'PGRST116') {
+    throw new Error(`Failed to get chat: ${error.message}`);
+  }
+  
+  return data;
 };
 
 // Get all chats for a user, ordered by most recent
-const getChatsByUserId = (userId) => {
-  const stmt = db.prepare(`
-    SELECT * FROM chats 
-    WHERE user_id = ? 
-    ORDER BY updated_at DESC
-  `);
+const getChatsByUserId = async (userId) => {
+  const supabase = getSupabaseClient();
   
-  return stmt.all(userId);
+  const { data, error } = await supabase
+    .from('chats')
+    .select('*')
+    .eq('user_id', userId)
+    .order('updated_at', { ascending: false });
+  
+  if (error) {
+    throw new Error(`Failed to get chats: ${error.message}`);
+  }
+  
+  return data || [];
 };
 
 // Update chat name
-const updateChatName = (id, name) => {
-  const stmt = db.prepare(`
-    UPDATE chats SET name = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?
-  `);
+const updateChatName = async (id, name) => {
+  const supabase = getSupabaseClient();
   
-  const result = stmt.run(name, id);
-  return result.changes > 0 ? getChatById(id) : null;
+  const { data, error } = await supabase
+    .from('chats')
+    .update({ name })
+    .eq('id', id)
+    .select()
+    .single();
+  
+  if (error) {
+    throw new Error(`Failed to update chat name: ${error.message}`);
+  }
+  
+  return data;
 };
 
 // Delete a chat
-const deleteChat = (id) => {
-  const stmt = db.prepare(`
-    DELETE FROM chats WHERE id = ?
-  `);
+const deleteChat = async (id) => {
+  const supabase = getSupabaseClient();
   
-  const result = stmt.run(id);
-  return result.changes > 0;
+  // Delete the chat (messages will be deleted automatically due to CASCADE)
+  const { error } = await supabase
+    .from('chats')
+    .delete()
+    .eq('id', id);
+  
+  if (error) {
+    throw new Error(`Failed to delete chat: ${error.message}`);
+  }
+  
+  return true;
 };
 
 // Create a new chat message
-const createChatMessage = (chatId, type, content, status = 'complete', files = null, metadata = null) => {
-  const stmt = db.prepare(`
-    INSERT INTO chat_messages (chat_id, type, content, status, files, metadata)
-    VALUES (?, ?, ?, ?, ?, ?)
-  `);
+const createChatMessage = async (chatId, type, content, status = 'complete', files = null, metadata = null) => {
+  const supabase = getSupabaseClient();
   
-  const filesJson = files ? JSON.stringify(files) : null;
-  const metadataJson = metadata ? JSON.stringify(metadata) : null;
-  const result = stmt.run(chatId, type, content, status, filesJson, metadataJson);
+  const { data, error } = await supabase
+    .from('chat_messages')
+    .insert({
+      chat_id: chatId,
+      type,
+      content,
+      status,
+      files,
+      metadata
+    })
+    .select()
+    .single();
+  
+  if (error) {
+    throw new Error(`Failed to create chat message: ${error.message}`);
+  }
   
   // Update chat's updated_at timestamp
-  const updateChatStmt = db.prepare(`
-    UPDATE chats SET updated_at = CURRENT_TIMESTAMP WHERE id = ?
-  `);
-  updateChatStmt.run(chatId);
+  await supabase
+    .from('chats')
+    .update({ updated_at: new Date().toISOString() })
+    .eq('id', chatId);
   
-  return getChatMessageById(result.lastInsertRowid);
+  return data;
 };
 
 // Get chat message by ID
-const getChatMessageById = (id) => {
-  const stmt = db.prepare(`
-    SELECT * FROM chat_messages WHERE id = ?
-  `);
+const getChatMessageById = async (id) => {
+  const supabase = getSupabaseClient();
   
-  const message = stmt.get(id);
-  if (message && message.files) {
-    try {
-      message.files = JSON.parse(message.files);
-    } catch (e) {
-      message.files = null;
-    }
+  const { data, error } = await supabase
+    .from('chat_messages')
+    .select('*')
+    .eq('id', id)
+    .single();
+  
+  if (error && error.code !== 'PGRST116') {
+    throw new Error(`Failed to get chat message: ${error.message}`);
   }
-  return message;
+  
+  return data;
 };
 
 // Get all messages for a chat, ordered by creation time
-const getChatMessagesByChatId = (chatId) => {
-  const stmt = db.prepare(`
-    SELECT * FROM chat_messages 
-    WHERE chat_id = ? 
-    ORDER BY created_at ASC
-  `);
+const getChatMessagesByChatId = async (chatId) => {
+  const supabase = getSupabaseClient();
   
-  const messages = stmt.all(chatId);
+  const { data, error } = await supabase
+    .from('chat_messages')
+    .select('*')
+    .eq('chat_id', chatId)
+    .order('created_at', { ascending: true });
   
-  // Parse files and metadata JSON for each message
-  return messages.map(message => {
-    if (message.files) {
-      try {
-        message.files = JSON.parse(message.files);
-      } catch (e) {
-        message.files = null;
-      }
-    }
-    if (message.metadata) {
-      try {
-        const metadata = JSON.parse(message.metadata);
-        // Merge metadata fields into the message object
-        Object.assign(message, metadata);
-      } catch (e) {
-        // Ignore parse errors
-      }
+  if (error) {
+    throw new Error(`Failed to get chat messages: ${error.message}`);
+  }
+  
+  // Merge metadata fields into the message object
+  return (data || []).map(message => {
+    if (message.metadata && typeof message.metadata === 'object') {
+      Object.assign(message, message.metadata);
     }
     return message;
   });
 };
 
 // Update message status
-const updateMessageStatus = (id, status) => {
-  const stmt = db.prepare(`
-    UPDATE chat_messages SET status = ? WHERE id = ?
-  `);
+const updateMessageStatus = async (id, status) => {
+  const supabase = getSupabaseClient();
   
-  const result = stmt.run(status, id);
-  return result.changes > 0 ? getChatMessageById(id) : null;
+  const { data, error } = await supabase
+    .from('chat_messages')
+    .update({ status })
+    .eq('id', id)
+    .select()
+    .single();
+  
+  if (error) {
+    throw new Error(`Failed to update message status: ${error.message}`);
+  }
+  
+  return data;
 };
 
 // Update message content (for streaming)
-const updateMessageContent = (id, content) => {
-  const stmt = db.prepare(`
-    UPDATE chat_messages SET content = ? WHERE id = ?
-  `);
+const updateMessageContent = async (id, content) => {
+  const supabase = getSupabaseClient();
   
-  const result = stmt.run(content, id);
-  return result.changes > 0 ? getChatMessageById(id) : null;
+  const { data, error } = await supabase
+    .from('chat_messages')
+    .update({ content })
+    .eq('id', id)
+    .select()
+    .single();
+  
+  if (error) {
+    throw new Error(`Failed to update message content: ${error.message}`);
+  }
+  
+  return data;
 };
 
 // Get recent chats with message count
-const getRecentChatsWithMessageCount = (userId, limit = 10) => {
-  const stmt = db.prepare(`
-    SELECT 
-      c.*,
-      COUNT(cm.id) as message_count,
-      MAX(cm.created_at) as last_message_at
-    FROM chats c
-    LEFT JOIN chat_messages cm ON c.id = cm.chat_id
-    WHERE c.user_id = ?
-    GROUP BY c.id
-    ORDER BY c.updated_at DESC
-    LIMIT ?
-  `);
+const getRecentChatsWithMessageCount = async (userId, limit = 10) => {
+  const supabase = getSupabaseClient();
   
-  return stmt.all(userId, limit);
+  // Get chats with message count
+  const { data, error } = await supabase
+    .from('chats')
+    .select(`
+      *,
+      messages:chat_messages(count)
+    `)
+    .eq('user_id', userId)
+    .order('updated_at', { ascending: false })
+    .limit(limit);
+  
+  if (error) {
+    throw new Error(`Failed to get recent chats: ${error.message}`);
+  }
+  
+  // Transform the data to match the expected format
+  return (data || []).map(chat => ({
+    ...chat,
+    message_count: chat.messages?.[0]?.count || 0
+  }));
 };
 
 module.exports = {

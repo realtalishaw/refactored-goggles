@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { WeaveComponentProps, DisplayWorkflowComponent } from './types';
+import type { WeaveComponentProps, DisplayWorkflowComponent } from './types';
 import { Sparkles, ChevronRight, Clock, Zap, Play, CheckCircle2, XCircle } from 'lucide-react';
 
 /**

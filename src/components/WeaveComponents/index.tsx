@@ -16,7 +16,7 @@ import AskForConfirmation from './AskForConfirmation';
 import AskForAppConnection from './AskForAppConnection';
 import DisplayWorkflow from './DisplayWorkflow';
 
-import { WeaveComponentConfig, WeaveComponentType } from './types';
+import type { WeaveComponentConfig, WeaveComponentType } from './types';
 
 /**
  * Component Registry - Maps component types to React components

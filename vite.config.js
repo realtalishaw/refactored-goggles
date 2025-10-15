@@ -11,5 +11,15 @@ export default {
         secure: false
       }
     }
+  },
+  optimizeDeps: {
+    force: true,
+    include: [
+      'react',
+      'react-dom',
+      'react-dom/client',
+      'react-router-dom',
+      '@clerk/clerk-react'
+    ]
   }
 }

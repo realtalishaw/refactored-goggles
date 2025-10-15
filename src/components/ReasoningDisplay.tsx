@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ReasoningToken } from '../types';
+import type { ReasoningToken } from '../types';
 
 interface ReasoningDisplayProps {
   reasoning: ReasoningToken[];

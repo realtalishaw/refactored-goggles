@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { CheckCircle, Loader2, ExternalLink } from 'lucide-react';
-import { App } from '../types';
+import type { App } from '../types';
 
 interface AppConnectionCardProps {
   app: App;

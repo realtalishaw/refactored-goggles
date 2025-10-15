@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ToolCall } from '../types';
+import type { ToolCall } from '../types';
 
 interface ToolCallsDisplayProps {
   toolCalls: ToolCall[];

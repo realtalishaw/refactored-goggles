@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useUser } from '@clerk/clerk-react';
-import { syncUserWithDatabase, getUserFromDatabase, UserData } from '../utils/userSync';
+import { syncUserWithDatabase, getUserFromDatabase, type UserData } from '../utils/userSync';
 
 export const useUserSync = () => {
   const { user, isLoaded } = useUser();

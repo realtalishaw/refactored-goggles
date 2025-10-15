@@ -1,24 +1,36 @@
 const express = require('express');
 const router = express.Router();
 
-// Import database and service functions
-const db = require('../../src/database/db.cjs');
+// Import database models and service functions
 const { 
-  getAllUsers
-} = require('../../src/database/userService.cjs');
-const {
-  getAllAuthConfigs
-} = require('../../src/database/authConfigService.cjs');
-const {
+  User, 
+  ConnectedAccount, 
+  AuthConfig,
+  Chat,
+  ChatMessage,
+  Integration,
+  Workflow,
+  WorkflowExecution,
+  WorkflowExecutionStep,
+  ActivityLog,
+  Feedback
+} = require('../../src/database/db.cjs');
+
+const { 
+  getAllUsers,
   createUser,
   updateUser,
   getUserByClerkId
 } = require('../../src/database/userService.cjs');
 
+const {
+  getAllAuthConfigs
+} = require('../../src/database/authConfigService.cjs');
+
 // Admin endpoints to view all database tables
-router.get('/api/admin/users', (req, res) => {
+router.get('/api/admin/users', async (req, res) => {
   try {
-    const users = getAllUsers();
+    const users = await getAllUsers();
     res.json({ 
       users, 
       total: users.length,
@@ -31,14 +43,12 @@ router.get('/api/admin/users', (req, res) => {
 });
 
 // Get all connected accounts
-router.get('/api/admin/connected-accounts', (req, res) => {
+router.get('/api/admin/connected-accounts', async (req, res) => {
   try {
-    const connectedAccounts = db.prepare(`
-      SELECT ca.*, u.email, u.first_name, u.last_name 
-      FROM connected_accounts ca 
-      JOIN users u ON ca.user_id = u.id 
-      ORDER BY ca.created_at DESC
-    `).all();
+    const connectedAccounts = await ConnectedAccount.find()
+      .populate('user_id', 'email first_name last_name')
+      .sort({ createdAt: -1 })
+      .lean();
     
     res.json({ 
       connectedAccounts, 
@@ -52,9 +62,9 @@ router.get('/api/admin/connected-accounts', (req, res) => {
 });
 
 // Get all auth configs
-router.get('/api/admin/auth-configs', (req, res) => {
+router.get('/api/admin/auth-configs', async (req, res) => {
   try {
-    const authConfigs = getAllAuthConfigs();
+    const authConfigs = await getAllAuthConfigs();
     res.json({ 
       authConfigs, 
       total: authConfigs.length,
@@ -67,14 +77,12 @@ router.get('/api/admin/auth-configs', (req, res) => {
 });
 
 // Get all chats
-router.get('/api/admin/chats', (req, res) => {
+router.get('/api/admin/chats', async (req, res) => {
   try {
-    const chats = db.prepare(`
-      SELECT c.*, u.email, u.first_name, u.last_name 
-      FROM chats c 
-      JOIN users u ON c.user_id = u.id 
-      ORDER BY c.created_at DESC
-    `).all();
+    const chats = await Chat.find()
+      .populate('user_id', 'email first_name last_name')
+      .sort({ createdAt: -1 })
+      .lean();
     
     res.json({ 
       chats, 
@@ -88,12 +96,11 @@ router.get('/api/admin/chats', (req, res) => {
 });
 
 // Get all chat messages
-router.get('/api/admin/chat-messages', (req, res) => {
+router.get('/api/admin/chat-messages', async (req, res) => {
   try {
-    const chatMessages = db.prepare(`
-      SELECT * FROM chat_messages 
-      ORDER BY created_at DESC
-    `).all();
+    const chatMessages = await ChatMessage.find()
+      .sort({ created_at: -1 })
+      .lean();
     
     res.json({ 
       chatMessages, 
@@ -107,12 +114,11 @@ router.get('/api/admin/chat-messages', (req, res) => {
 });
 
 // Get all integrations
-router.get('/api/admin/integrations', (req, res) => {
+router.get('/api/admin/integrations', async (req, res) => {
   try {
-    const integrations = db.prepare(`
-      SELECT * FROM integrations 
-      ORDER BY name ASC
-    `).all();
+    const integrations = await Integration.find()
+      .sort({ name: 1 })
+      .lean();
     
     res.json({ 
       integrations, 
@@ -126,14 +132,12 @@ router.get('/api/admin/integrations', (req, res) => {
 });
 
 // Get all workflows
-router.get('/api/admin/workflows', (req, res) => {
+router.get('/api/admin/workflows', async (req, res) => {
   try {
-    const workflows = db.prepare(`
-      SELECT w.*, u.email, u.first_name, u.last_name 
-      FROM workflows w 
-      JOIN users u ON w.user_id = u.id 
-      ORDER BY w.created_at DESC
-    `).all();
+    const workflows = await Workflow.find()
+      .populate('user_id', 'email first_name last_name')
+      .sort({ createdAt: -1 })
+      .lean();
     
     res.json({ 
       workflows, 
@@ -147,18 +151,26 @@ router.get('/api/admin/workflows', (req, res) => {
 });
 
 // Get all workflow executions
-router.get('/api/admin/workflow-executions', (req, res) => {
+router.get('/api/admin/workflow-executions', async (req, res) => {
   try {
-    const workflowExecutions = db.prepare(`
-      SELECT we.*, w.title as workflow_title 
-      FROM workflow_executions we 
-      JOIN workflows w ON we.workflow_id = w.id 
-      ORDER BY we.started_at DESC
-    `).all();
+    const workflowExecutions = await WorkflowExecution.find()
+      .sort({ started_at: -1 })
+      .lean();
+    
+    // Add workflow titles by fetching workflows
+    const enrichedExecutions = await Promise.all(
+      workflowExecutions.map(async (execution) => {
+        const workflow = await Workflow.findOne({ id: execution.workflow_id }).lean();
+        return {
+          ...execution,
+          workflow_title: workflow ? workflow.title : null
+        };
+      })
+    );
     
     res.json({ 
-      workflowExecutions, 
-      total: workflowExecutions.length,
+      workflowExecutions: enrichedExecutions, 
+      total: enrichedExecutions.length,
       timestamp: new Date().toISOString()
     });
   } catch (error) {
@@ -168,12 +180,11 @@ router.get('/api/admin/workflow-executions', (req, res) => {
 });
 
 // Get all workflow execution steps
-router.get('/api/admin/workflow-execution-steps', (req, res) => {
+router.get('/api/admin/workflow-execution-steps', async (req, res) => {
   try {
-    const workflowExecutionSteps = db.prepare(`
-      SELECT * FROM workflow_execution_steps 
-      ORDER BY execution_id DESC, step_index ASC
-    `).all();
+    const workflowExecutionSteps = await WorkflowExecutionStep.find()
+      .sort({ execution_id: -1, step_index: 1 })
+      .lean();
     
     res.json({ 
       workflowExecutionSteps, 
@@ -187,15 +198,13 @@ router.get('/api/admin/workflow-execution-steps', (req, res) => {
 });
 
 // Get all activity logs
-router.get('/api/admin/activity-logs', (req, res) => {
+router.get('/api/admin/activity-logs', async (req, res) => {
   try {
-    const activityLogs = db.prepare(`
-      SELECT al.*, u.email, u.first_name, u.last_name 
-      FROM activity_logs al 
-      JOIN users u ON al.user_id = u.id 
-      ORDER BY al.created_at DESC
-      LIMIT 1000
-    `).all();
+    const activityLogs = await ActivityLog.find()
+      .populate('user_id', 'email first_name last_name')
+      .sort({ created_at: -1 })
+      .limit(1000)
+      .lean();
     
     res.json({ 
       activityLogs, 
@@ -209,28 +218,42 @@ router.get('/api/admin/activity-logs', (req, res) => {
 });
 
 // Get database overview with table counts
-router.get('/api/admin/overview', (req, res) => {
+router.get('/api/admin/overview', async (req, res) => {
   try {
-    const usersCount = db.prepare('SELECT COUNT(*) as count FROM users').get().count;
-    const connectedAccountsCount = db.prepare('SELECT COUNT(*) as count FROM connected_accounts').get().count;
-    const authConfigsCount = db.prepare('SELECT COUNT(*) as count FROM auth_configs').get().count;
-    const chatsCount = db.prepare('SELECT COUNT(*) as count FROM chats').get().count;
-    const chatMessagesCount = db.prepare('SELECT COUNT(*) as count FROM chat_messages').get().count;
-    const integrationsCount = db.prepare('SELECT COUNT(*) as count FROM integrations').get().count;
-    const workflowsCount = db.prepare('SELECT COUNT(*) as count FROM workflows').get().count;
-    const workflowExecutionsCount = db.prepare('SELECT COUNT(*) as count FROM workflow_executions').get().count;
-    const workflowExecutionStepsCount = db.prepare('SELECT COUNT(*) as count FROM workflow_execution_steps').get().count;
-    const activityLogsCount = db.prepare('SELECT COUNT(*) as count FROM activity_logs').get().count;
-    const feedbackCount = db.prepare('SELECT COUNT(*) as count FROM feedback').get().count;
+    const safeCount = async (Model) => {
+      try {
+        if (!Model || typeof Model.countDocuments !== 'function') return 0;
+        return await Model.countDocuments();
+      } catch {
+        return 0;
+      }
+    };
+
+    const usersCount = await safeCount(User);
+    const connectedAccountsCount = await safeCount(ConnectedAccount);
+    const authConfigsCount = await safeCount(AuthConfig);
+    const chatsCount = await safeCount(Chat);
+    const chatMessagesCount = await safeCount(ChatMessage);
+    const integrationsCount = await safeCount(Integration);
+    const workflowsCount = await safeCount(Workflow);
+    const workflowExecutionsCount = await safeCount(WorkflowExecution);
+    const workflowExecutionStepsCount = await safeCount(WorkflowExecutionStep);
+    const activityLogsCount = await safeCount(ActivityLog);
+    const feedbackCount = await safeCount(Feedback);
     
     // Get feedback statistics
-    const feedbackStats = db.prepare(`
-      SELECT 
-        COUNT(*) as total_feedback,
-        SUM(score) as total_positive,
-        ROUND(AVG(score) * 100, 2) as satisfaction_percentage
-      FROM feedback
-    `).get();
+    const feedbackStats = Feedback && typeof Feedback.aggregate === 'function' ? await Feedback.aggregate([
+      {
+        $group: {
+          _id: null,
+          total_feedback: { $sum: 1 },
+          total_positive: { $sum: '$score' },
+          avg_score: { $avg: '$score' }
+        }
+      }
+    ]) : [];
+    
+    const stats = feedbackStats[0] || { total_feedback: 0, total_positive: 0, avg_score: 0 };
     
     res.json({
       tables: {
@@ -247,9 +270,9 @@ router.get('/api/admin/overview', (req, res) => {
         feedback: { count: feedbackCount, name: 'Feedback' }
       },
       feedbackStats: {
-        total_feedback: feedbackStats.total_feedback || 0,
-        total_positive: feedbackStats.total_positive || 0,
-        satisfaction_percentage: feedbackStats.satisfaction_percentage || 0
+        total_feedback: stats.total_feedback || 0,
+        total_positive: stats.total_positive || 0,
+        satisfaction_percentage: Math.round((stats.avg_score || 0) * 100 * 100) / 100
       },
       timestamp: new Date().toISOString()
     });
@@ -279,7 +302,7 @@ router.post('/api/webhooks/clerk', async (req, res) => {
       };
       
       // Create user in our database
-      const newUser = createUser(userData);
+      const newUser = await createUser(userData);
       
       console.log('User created via webhook:', newUser);
       res.json({ success: true, user: newUser });
@@ -291,10 +314,10 @@ router.post('/api/webhooks/clerk', async (req, res) => {
       const primaryEmail = email_addresses?.find((email) => email.verification?.status === 'verified')?.email_address ||
                           email_addresses?.[0]?.email_address;
       
-      const existingUser = getUserByClerkId(clerk_user_id);
+      const existingUser = await getUserByClerkId(clerk_user_id);
       
       if (existingUser) {
-        const updatedUser = updateUser(existingUser.id, {
+        const updatedUser = await updateUser(existingUser.id, {
           email: primaryEmail,
           first_name,
           last_name
@@ -304,7 +327,7 @@ router.post('/api/webhooks/clerk', async (req, res) => {
         res.json({ success: true, user: updatedUser });
       } else {
         // Create user if they don't exist
-        const newUser = createUser({
+        const newUser = await createUser({
           clerk_user_id,
           email: primaryEmail,
           first_name,
@@ -318,7 +341,7 @@ router.post('/api/webhooks/clerk', async (req, res) => {
     // Handle user.deleted event
     else if (type === 'user.deleted') {
       const { id: clerk_user_id } = data;
-      const existingUser = getUserByClerkId(clerk_user_id);
+      const existingUser = await getUserByClerkId(clerk_user_id);
       
       if (existingUser) {
         // You might want to soft delete instead of hard delete

@@ -6,7 +6,7 @@ import {
   CheckCircle,
   XCircle
 } from 'lucide-react';
-import { WorkflowVisualizerData } from '../utils/workflowTransformer';
+import type { WorkflowVisualizerData } from '../utils/workflowTransformer';
 
 interface WorkflowVisualizerProps {
   data: WorkflowVisualizerData;

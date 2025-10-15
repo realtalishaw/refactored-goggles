@@ -1,297 +1,401 @@
-const Database = require('better-sqlite3');
-const path = require('path');
-
-const dbPath = path.join(process.cwd(), 'weave.db');
-const db = new Database(dbPath);
+const { getSupabaseClient } = require('./supabase.cjs');
 
 // Create a workflow
-const createWorkflow = (data) => {
-  const stmt = db.prepare(`
-    INSERT INTO workflows (
-      id, user_id, title, description, 
-      workflow_json, user_inputs, auth_mapping, trigger_id, status
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `);
+const createWorkflow = async (data) => {
+  const supabase = getSupabaseClient();
   
-  const result = stmt.run(
-    data.suggestion_id, // Use suggestion_id as the primary key
-    data.user_id,
-    data.title,
-    data.description,
-    JSON.stringify(data.workflow_json),
-    JSON.stringify(data.user_inputs || {}),
-    JSON.stringify(data.auth_mapping),
-    data.trigger_id || null,
-    data.status || 'testing'
-  );
+  const { data: workflow, error } = await supabase
+    .from('workflows')
+    .insert({
+      workflow_id: data.suggestion_id, // Use suggestion_id as the workflow_id
+      user_id: data.user_id,
+      title: data.title,
+      description: data.description,
+      workflow_json: data.workflow_json,
+      user_inputs: data.user_inputs || {},
+      auth_mapping: data.auth_mapping,
+      trigger_id: data.trigger_id || null,
+      status: data.status || 'testing'
+    })
+    .select()
+    .single();
   
-  return getWorkflowById(data.suggestion_id);
-};
-
-// Get workflow by ID
-const getWorkflowById = (id) => {
-  const stmt = db.prepare('SELECT * FROM workflows WHERE id = ?');
-  const workflow = stmt.get(id);
-  
-  if (!workflow) {
-    return null;
+  if (error) {
+    throw new Error(`Failed to create workflow: ${error.message}`);
   }
   
-  // Parse JSON fields
-  workflow.workflow_json = JSON.parse(workflow.workflow_json);
-  workflow.user_inputs = workflow.user_inputs ? JSON.parse(workflow.user_inputs) : {};
-  workflow.auth_mapping = JSON.parse(workflow.auth_mapping);
+  return workflow;
+};
+
+// Get workflow by ID (using workflow_id, not UUID)
+const getWorkflowById = async (id) => {
+  const supabase = getSupabaseClient();
+  
+  const { data: workflow, error } = await supabase
+    .from('workflows')
+    .select('*')
+    .eq('workflow_id', id)
+    .single();
+  
+  if (error && error.code !== 'PGRST116') {
+    throw new Error(`Failed to get workflow: ${error.message}`);
+  }
+  
+  // Add 'id' alias for backward compatibility
+  if (workflow) {
+    workflow.id = workflow.workflow_id;
+  }
   
   return workflow;
 };
 
 // Get workflows by user ID
-const getWorkflowsByUserId = (userId) => {
-  const stmt = db.prepare('SELECT * FROM workflows WHERE user_id = ? ORDER BY created_at DESC');
-  const workflows = stmt.all(userId);
+const getWorkflowsByUserId = async (userId) => {
+  const supabase = getSupabaseClient();
   
-  // Parse JSON fields
-  return workflows.map(w => ({
-    ...w,
-    workflow_json: JSON.parse(w.workflow_json),
-    user_inputs: w.user_inputs ? JSON.parse(w.user_inputs) : {},
-    auth_mapping: JSON.parse(w.auth_mapping)
-  }));
+  const { data: workflows, error } = await supabase
+    .from('workflows')
+    .select('*')
+    .eq('user_id', userId)
+    .order('created_at', { ascending: false });
+  
+  if (error) {
+    throw new Error(`Failed to get workflows: ${error.message}`);
+  }
+  
+  // Add 'id' alias for backward compatibility
+  return (workflows || []).map(w => ({ ...w, id: w.workflow_id }));
 };
 
 // Update workflow status
-const updateWorkflowStatus = (id, status) => {
-  const stmt = db.prepare('UPDATE workflows SET status = ? WHERE id = ?');
-  stmt.run(status, id);
-  return getWorkflowById(id);
+const updateWorkflowStatus = async (id, status) => {
+  const supabase = getSupabaseClient();
+  
+  const { data: workflow, error } = await supabase
+    .from('workflows')
+    .update({ status })
+    .eq('workflow_id', id)
+    .select()
+    .single();
+  
+  if (error) {
+    throw new Error(`Failed to update workflow status: ${error.message}`);
+  }
+  
+  if (workflow) {
+    workflow.id = workflow.workflow_id;
+  }
+  
+  return workflow;
 };
 
 // Update workflow trigger ID
-const updateWorkflowTriggerId = (id, triggerId) => {
-  const stmt = db.prepare('UPDATE workflows SET trigger_id = ? WHERE id = ?');
-  stmt.run(triggerId, id);
-  return getWorkflowById(id);
+const updateWorkflowTriggerId = async (id, triggerId) => {
+  const supabase = getSupabaseClient();
+  
+  const { data: workflow, error } = await supabase
+    .from('workflows')
+    .update({ trigger_id: triggerId })
+    .eq('workflow_id', id)
+    .select()
+    .single();
+  
+  if (error) {
+    throw new Error(`Failed to update workflow trigger ID: ${error.message}`);
+  }
+  
+  if (workflow) {
+    workflow.id = workflow.workflow_id;
+  }
+  
+  return workflow;
 };
 
 // Update workflow data and user inputs
-const updateWorkflowData = (id, data) => {
-  const updates = [];
-  const values = [];
+const updateWorkflowData = async (id, data) => {
+  const updateFields = {};
   
   if (data.workflow_json !== undefined) {
-    updates.push('workflow_json = ?');
-    values.push(JSON.stringify(data.workflow_json));
+    updateFields.workflow_json = data.workflow_json;
   }
   
   if (data.user_inputs !== undefined) {
-    updates.push('user_inputs = ?');
-    values.push(JSON.stringify(data.user_inputs));
+    updateFields.user_inputs = data.user_inputs;
   }
   
   if (data.title !== undefined) {
-    updates.push('title = ?');
-    values.push(data.title);
+    updateFields.title = data.title;
   }
   
   if (data.description !== undefined) {
-    updates.push('description = ?');
-    values.push(data.description);
+    updateFields.description = data.description;
   }
   
-  if (updates.length === 0) {
+  if (Object.keys(updateFields).length === 0) {
     return getWorkflowById(id);
   }
   
-  values.push(id);
-  const stmt = db.prepare(`UPDATE workflows SET ${updates.join(', ')} WHERE id = ?`);
-  stmt.run(...values);
+  const supabase = getSupabaseClient();
   
-  return getWorkflowById(id);
+  const { data: workflow, error } = await supabase
+    .from('workflows')
+    .update(updateFields)
+    .eq('workflow_id', id)
+    .select()
+    .single();
+  
+  if (error) {
+    throw new Error(`Failed to update workflow data: ${error.message}`);
+  }
+  
+  if (workflow) {
+    workflow.id = workflow.workflow_id;
+  }
+  
+  return workflow;
 };
 
 // Update workflow user inputs only
-const updateWorkflowInputs = (id, userInputs) => {
-  const stmt = db.prepare('UPDATE workflows SET user_inputs = ? WHERE id = ?');
-  stmt.run(JSON.stringify(userInputs), id);
-  return getWorkflowById(id);
+const updateWorkflowInputs = async (id, userInputs) => {
+  const supabase = getSupabaseClient();
+  
+  const { data: workflow, error } = await supabase
+    .from('workflows')
+    .update({ user_inputs: userInputs })
+    .eq('workflow_id', id)
+    .select()
+    .single();
+  
+  if (error) {
+    throw new Error(`Failed to update workflow inputs: ${error.message}`);
+  }
+  
+  if (workflow) {
+    workflow.id = workflow.workflow_id;
+  }
+  
+  return workflow;
 };
 
 // Delete workflow
-const deleteWorkflow = (id) => {
-  const stmt = db.prepare('DELETE FROM workflows WHERE id = ?');
-  stmt.run(id);
+const deleteWorkflow = async (id) => {
+  const supabase = getSupabaseClient();
+  
+  // Delete workflow (executions and steps will cascade)
+  const { error } = await supabase
+    .from('workflows')
+    .delete()
+    .eq('workflow_id', id);
+  
+  if (error) {
+    throw new Error(`Failed to delete workflow: ${error.message}`);
+  }
+  
+  return true;
 };
 
 // Create execution
-const createExecution = (data) => {
-  const stmt = db.prepare(`
-    INSERT INTO workflow_executions (
-      workflow_id, status, trigger_data
-    ) VALUES (?, ?, ?)
-  `);
+const createExecution = async (data) => {
+  const supabase = getSupabaseClient();
   
-  const result = stmt.run(
-    data.workflow_id,
-    data.status || 'running',
-    data.trigger_data ? JSON.stringify(data.trigger_data) : null
-  );
+  const { data: execution, error } = await supabase
+    .from('workflow_executions')
+    .insert({
+      workflow_id: data.workflow_id,
+      status: data.status || 'running',
+      trigger_data: data.trigger_data || null
+    })
+    .select()
+    .single();
   
-  return getExecutionById(result.lastInsertRowid);
+  if (error) {
+    throw new Error(`Failed to create execution: ${error.message}`);
+  }
+  
+  return execution;
 };
 
 // Get execution by ID
-const getExecutionById = (id) => {
-  const stmt = db.prepare('SELECT * FROM workflow_executions WHERE id = ?');
-  const execution = stmt.get(id);
+const getExecutionById = async (id) => {
+  const supabase = getSupabaseClient();
   
-  if (!execution) {
-    return null;
-  }
+  const { data: execution, error } = await supabase
+    .from('workflow_executions')
+    .select('*')
+    .eq('id', id)
+    .single();
   
-  if (execution.trigger_data) {
-    execution.trigger_data = JSON.parse(execution.trigger_data);
+  if (error && error.code !== 'PGRST116') {
+    throw new Error(`Failed to get execution: ${error.message}`);
   }
   
   return execution;
 };
 
 // Get executions by workflow ID
-const getExecutionsByWorkflowId = (workflowId, limit = 10) => {
-  const stmt = db.prepare(`
-    SELECT * FROM workflow_executions 
-    WHERE workflow_id = ? 
-    ORDER BY started_at DESC 
-    LIMIT ?
-  `);
-  const executions = stmt.all(workflowId, limit);
+const getExecutionsByWorkflowId = async (workflowId, limit = 10) => {
+  const supabase = getSupabaseClient();
   
-  return executions.map(e => ({
-    ...e,
-    trigger_data: e.trigger_data ? JSON.parse(e.trigger_data) : null
-  }));
+  const { data: executions, error } = await supabase
+    .from('workflow_executions')
+    .select('*')
+    .eq('workflow_id', workflowId)
+    .order('started_at', { ascending: false })
+    .limit(limit);
+  
+  if (error) {
+    throw new Error(`Failed to get executions: ${error.message}`);
+  }
+  
+  return executions || [];
 };
 
 // Update execution status
-const updateExecutionStatus = (id, status, errorMessage = null) => {
-  const stmt = db.prepare(`
-    UPDATE workflow_executions 
-    SET status = ?, error_message = ?, completed_at = ? 
-    WHERE id = ?
-  `);
+const updateExecutionStatus = async (id, status, errorMessage = null) => {
+  const supabase = getSupabaseClient();
   
-  const completedAt = ['completed', 'failed', 'cancelled'].includes(status) 
-    ? new Date().toISOString() 
-    : null;
+  const updateFields = { status };
   
-  stmt.run(status, errorMessage, completedAt, id);
-  return getExecutionById(id);
+  if (errorMessage) {
+    updateFields.error_message = errorMessage;
+  }
+  
+  if (['completed', 'failed', 'cancelled'].includes(status)) {
+    updateFields.completed_at = new Date().toISOString();
+  }
+  
+  const { data: execution, error } = await supabase
+    .from('workflow_executions')
+    .update(updateFields)
+    .eq('id', id)
+    .select()
+    .single();
+  
+  if (error) {
+    throw new Error(`Failed to update execution status: ${error.message}`);
+  }
+  
+  return execution;
 };
 
 // Create execution step
-const createExecutionStep = (data) => {
-  const stmt = db.prepare(`
-    INSERT INTO workflow_execution_steps (
-      execution_id, step_index, step_name, app_name, action_name,
-      status, input_data, output_data, error_message
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `);
+const createExecutionStep = async (data) => {
+  const supabase = getSupabaseClient();
   
-  const result = stmt.run(
-    data.execution_id,
-    data.step_index,
-    data.step_name,
-    data.app_name,
-    data.action_name,
-    data.status || 'pending',
-    data.input_data ? JSON.stringify(data.input_data) : null,
-    data.output_data ? JSON.stringify(data.output_data) : null,
-    data.error_message || null
-  );
+  const { data: step, error } = await supabase
+    .from('workflow_execution_steps')
+    .insert({
+      execution_id: data.execution_id,
+      step_index: data.step_index,
+      step_name: data.step_name,
+      app_name: data.app_name,
+      action_name: data.action_name,
+      status: data.status || 'pending',
+      input_data: data.input_data || null,
+      output_data: data.output_data || null,
+      error_message: data.error_message || null
+    })
+    .select()
+    .single();
   
-  return getExecutionStepById(result.lastInsertRowid);
+  if (error) {
+    throw new Error(`Failed to create execution step: ${error.message}`);
+  }
+  
+  return step;
 };
 
 // Get execution step by ID
-const getExecutionStepById = (id) => {
-  const stmt = db.prepare('SELECT * FROM workflow_execution_steps WHERE id = ?');
-  const step = stmt.get(id);
+const getExecutionStepById = async (id) => {
+  const supabase = getSupabaseClient();
   
-  if (!step) {
-    return null;
+  const { data: step, error } = await supabase
+    .from('workflow_execution_steps')
+    .select('*')
+    .eq('id', id)
+    .single();
+  
+  if (error && error.code !== 'PGRST116') {
+    throw new Error(`Failed to get execution step: ${error.message}`);
   }
-  
-  if (step.input_data) step.input_data = JSON.parse(step.input_data);
-  if (step.output_data) step.output_data = JSON.parse(step.output_data);
   
   return step;
 };
 
 // Get execution steps by execution ID
-const getExecutionStepsByExecutionId = (executionId) => {
-  const stmt = db.prepare(`
-    SELECT * FROM workflow_execution_steps 
-    WHERE execution_id = ? 
-    ORDER BY step_index ASC
-  `);
-  const steps = stmt.all(executionId);
+const getExecutionStepsByExecutionId = async (executionId) => {
+  const supabase = getSupabaseClient();
   
-  return steps.map(s => ({
-    ...s,
-    input_data: s.input_data ? JSON.parse(s.input_data) : null,
-    output_data: s.output_data ? JSON.parse(s.output_data) : null
-  }));
+  const { data: steps, error } = await supabase
+    .from('workflow_execution_steps')
+    .select('*')
+    .eq('execution_id', executionId)
+    .order('step_index', { ascending: true });
+  
+  if (error) {
+    throw new Error(`Failed to get execution steps: ${error.message}`);
+  }
+  
+  return steps || [];
 };
 
 // Update execution step status
-const updateExecutionStepStatus = (id, status, outputData = null, errorMessage = null) => {
+const updateExecutionStepStatus = async (id, status, outputData = null, errorMessage = null) => {
+  const supabase = getSupabaseClient();
+  
+  const updateFields = { status };
   const now = new Date().toISOString();
   
-  let stmt;
   if (status === 'running') {
-    stmt = db.prepare(`
-      UPDATE workflow_execution_steps 
-      SET status = ?, started_at = ? 
-      WHERE id = ?
-    `);
-    stmt.run(status, now, id);
+    updateFields.started_at = now;
   } else if (['completed', 'failed', 'skipped'].includes(status)) {
-    stmt = db.prepare(`
-      UPDATE workflow_execution_steps 
-      SET status = ?, output_data = ?, error_message = ?, completed_at = ? 
-      WHERE id = ?
-    `);
-    stmt.run(
-      status, 
-      outputData ? JSON.stringify(outputData) : null,
-      errorMessage,
-      now,
-      id
-    );
+    updateFields.completed_at = now;
+    if (outputData !== null) {
+      updateFields.output_data = outputData;
+    }
+    if (errorMessage) {
+      updateFields.error_message = errorMessage;
+    }
   }
   
-  return getExecutionStepById(id);
+  const { data: step, error } = await supabase
+    .from('workflow_execution_steps')
+    .update(updateFields)
+    .eq('id', id)
+    .select()
+    .single();
+  
+  if (error) {
+    throw new Error(`Failed to update execution step status: ${error.message}`);
+  }
+  
+  return step;
 };
 
 // Get workflow with latest execution
-const getWorkflowWithLatestExecution = (workflowId) => {
-  const workflow = getWorkflowById(workflowId);
+const getWorkflowWithLatestExecution = async (workflowId) => {
+  const workflow = await getWorkflowById(workflowId);
   if (!workflow) return null;
   
-  const executions = getExecutionsByWorkflowId(workflowId, 1);
+  const executions = await getExecutionsByWorkflowId(workflowId, 1);
   workflow.latest_execution = executions[0] || null;
   
   return workflow;
 };
 
 // Get all workflows with latest execution for a user
-const getWorkflowsWithLatestExecutions = (userId) => {
-  const workflows = getWorkflowsByUserId(userId);
+const getWorkflowsWithLatestExecutions = async (userId) => {
+  const workflows = await getWorkflowsByUserId(userId);
   
-  return workflows.map(workflow => {
-    const executions = getExecutionsByWorkflowId(workflow.id, 1);
-    workflow.latest_execution = executions[0] || null;
-    return workflow;
-  });
+  const workflowsWithExecutions = await Promise.all(
+    workflows.map(async (workflow) => {
+      const executions = await getExecutionsByWorkflowId(workflow.workflow_id, 1);
+      workflow.latest_execution = executions[0] || null;
+      return workflow;
+    })
+  );
+  
+  return workflowsWithExecutions;
 };
 
 module.exports = {

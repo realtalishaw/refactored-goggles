@@ -1,25 +1,29 @@
-const Database = require('better-sqlite3');
-const path = require('path');
-const fs = require('fs');
+const { getSupabaseClient } = require('./supabase.cjs');
 
-// Create database instance
-const dbPath = path.join(process.cwd(), 'weave.db');
-const db = new Database(dbPath);
+// Supabase connection
+let isConnected = false;
 
-// Enable foreign keys
-db.pragma('foreign_keys = ON');
+const connectDB = async () => {
+  if (isConnected) {
+    console.log('Supabase client already initialized');
+    return;
+  }
 
-// Initialize database schema
-const initSchema = () => {
-  const schemaPath = path.join(__dirname, 'schema.sql');
-  const schema = fs.readFileSync(schemaPath, 'utf8');
-  
-  // Execute schema SQL
-  db.exec(schema);
-  console.log('Database schema initialized');
+  try {
+    // Initialize Supabase client
+    getSupabaseClient();
+    
+    isConnected = true;
+    console.log('✅ Supabase client initialized successfully');
+    
+  } catch (error) {
+    console.error('❌ Supabase initialization failed:', error);
+    throw error;
+  }
 };
 
-// Initialize database on import
-initSchema();
-
-module.exports = db;
+// Export connection function
+module.exports = {
+  connectDB,
+  getSupabaseClient
+};

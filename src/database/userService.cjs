@@ -1,80 +1,141 @@
-const db = require('./db.cjs');
+const { getSupabaseClient } = require('./supabase.cjs');
 
 // Create a new user
-const createUser = (userData) => {
-  const stmt = db.prepare(`
-    INSERT INTO users (clerk_user_id, email, first_name, last_name)
-    VALUES (?, ?, ?, ?)
-  `);
+const createUser = async (userData) => {
+  const supabase = getSupabaseClient();
   
-  const result = stmt.run(
-    userData.clerk_user_id,
-    userData.email || null,
-    userData.first_name || null,
-    userData.last_name || null
-  );
+  const { data, error } = await supabase
+    .from('users')
+    .insert({
+      clerk_user_id: userData.clerk_user_id,
+      email: userData.email || null,
+      first_name: userData.first_name || null,
+      last_name: userData.last_name || null
+    })
+    .select()
+    .single();
   
-  return getUserById(result.lastInsertRowid);
+  if (error) {
+    throw new Error(`Failed to create user: ${error.message}`);
+  }
+  
+  return data;
 };
 
 // Get user by ID
-const getUserById = (id) => {
-  const stmt = db.prepare('SELECT * FROM users WHERE id = ?');
-  return stmt.get(id);
+const getUserById = async (id) => {
+  const supabase = getSupabaseClient();
+  
+  const { data, error } = await supabase
+    .from('users')
+    .select('*')
+    .eq('id', id)
+    .single();
+  
+  if (error && error.code !== 'PGRST116') { // PGRST116 is "not found"
+    throw new Error(`Failed to get user: ${error.message}`);
+  }
+  
+  return data;
 };
 
 // Get user by Clerk user ID
-const getUserByClerkId = (clerk_user_id) => {
-  const stmt = db.prepare('SELECT * FROM users WHERE clerk_user_id = ?');
-  return stmt.get(clerk_user_id);
+const getUserByClerkId = async (clerk_user_id) => {
+  const supabase = getSupabaseClient();
+  
+  const { data, error } = await supabase
+    .from('users')
+    .select('*')
+    .eq('clerk_user_id', clerk_user_id)
+    .single();
+  
+  if (error && error.code !== 'PGRST116') { // PGRST116 is "not found"
+    throw new Error(`Failed to get user by Clerk ID: ${error.message}`);
+  }
+  
+  return data;
 };
 
 // Update user
-const updateUser = (id, userData) => {
-  const fields = [];
-  const values = [];
+const updateUser = async (id, userData) => {
+  const updateFields = {};
   
   if (userData.email !== undefined) {
-    fields.push('email = ?');
-    values.push(userData.email);
+    updateFields.email = userData.email;
   }
   if (userData.first_name !== undefined) {
-    fields.push('first_name = ?');
-    values.push(userData.first_name);
+    updateFields.first_name = userData.first_name;
   }
   if (userData.last_name !== undefined) {
-    fields.push('last_name = ?');
-    values.push(userData.last_name);
+    updateFields.last_name = userData.last_name;
   }
   
-  if (fields.length === 0) {
+  if (Object.keys(updateFields).length === 0) {
     return getUserById(id);
   }
   
-  values.push(id);
-  const stmt = db.prepare(`UPDATE users SET ${fields.join(', ')} WHERE id = ?`);
-  stmt.run(...values);
+  const supabase = getSupabaseClient();
   
-  return getUserById(id);
+  const { data, error } = await supabase
+    .from('users')
+    .update(updateFields)
+    .eq('id', id)
+    .select()
+    .single();
+  
+  if (error) {
+    throw new Error(`Failed to update user: ${error.message}`);
+  }
+  
+  return data;
 };
 
 // Delete user
-const deleteUser = (id) => {
-  const stmt = db.prepare('DELETE FROM users WHERE id = ?');
-  const result = stmt.run(id);
-  return result.changes > 0;
+const deleteUser = async (id) => {
+  const supabase = getSupabaseClient();
+  
+  const { error } = await supabase
+    .from('users')
+    .delete()
+    .eq('id', id);
+  
+  if (error) {
+    throw new Error(`Failed to delete user: ${error.message}`);
+  }
+  
+  return true;
 };
 
 // Get all users (for admin purposes)
-const getAllUsers = () => {
-  const stmt = db.prepare('SELECT * FROM users ORDER BY created_at DESC');
-  return stmt.all();
+const getAllUsers = async () => {
+  const supabase = getSupabaseClient();
+  
+  const { data, error } = await supabase
+    .from('users')
+    .select('*')
+    .order('created_at', { ascending: false });
+  
+  if (error) {
+    throw new Error(`Failed to get all users: ${error.message}`);
+  }
+  
+  return data || [];
 };
 
 // Check if user exists by Clerk user ID
-const userExists = (clerk_user_id) => {
-  const stmt = db.prepare('SELECT 1 FROM users WHERE clerk_user_id = ?');
-  return stmt.get(clerk_user_id) !== undefined;
+const userExists = async (clerk_user_id) => {
+  const supabase = getSupabaseClient();
+  
+  const { count, error } = await supabase
+    .from('users')
+    .select('id', { count: 'exact', head: true })
+    .eq('clerk_user_id', clerk_user_id);
+  
+  if (error) {
+    throw new Error(`Failed to check if user exists: ${error.message}`);
+  }
+  
+  return count > 0;
 };
 
 module.exports = {

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { WeaveComponentProps, AskForNumberComponent } from './types';
+import type { WeaveComponentProps, AskForNumberComponent } from './types';
 import { Hash } from 'lucide-react';
 
 /**

@@ -1,11 +1,10 @@
 const express = require('express');
-const db = require('../database/db.cjs');
 const { IntegrationService } = require('../services/integrationService.cjs');
 
 const router = express.Router();
 
-// Initialize integration service with existing database connection
-const integrationService = new IntegrationService(db);
+// Initialize integration service
+const integrationService = new IntegrationService();
 
 /**
  * GET /api/integrations

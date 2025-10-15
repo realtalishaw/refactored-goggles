@@ -1,71 +1,138 @@
-const Database = require('better-sqlite3');
-const path = require('path');
+const { getSupabaseClient } = require('./supabase.cjs');
 
-const dbPath = path.join(process.cwd(), 'weave.db');
-const db = new Database(dbPath);
-
-const createConnectedAccount = (data) => {
-  const stmt = db.prepare(`
-    INSERT INTO connected_accounts (
-      user_id, composio_account_id, toolkit_slug, toolkit_name, 
-      auth_config_id, status
-    ) VALUES (?, ?, ?, ?, ?, ?)
-  `);
+const createConnectedAccount = async (data) => {
+  const supabase = getSupabaseClient();
   
-  const result = stmt.run(
-    data.user_id,
-    data.composio_account_id,
-    data.toolkit_slug,
-    data.toolkit_name,
-    data.auth_config_id,
-    data.status || 'active'
-  );
+  const { data: account, error } = await supabase
+    .from('connected_accounts')
+    .insert({
+      user_id: data.user_id,
+      composio_account_id: data.composio_account_id,
+      toolkit_slug: data.toolkit_slug,
+      toolkit_name: data.toolkit_name,
+      auth_config_id: data.auth_config_id,
+      status: data.status || 'active'
+    })
+    .select()
+    .single();
   
-  return getConnectedAccountById(result.lastInsertRowid);
+  if (error) {
+    throw new Error(`Failed to create connected account: ${error.message}`);
+  }
+  
+  return account;
 };
 
-const getConnectedAccountById = (id) => {
-  const stmt = db.prepare('SELECT * FROM connected_accounts WHERE id = ?');
-  const account = stmt.get(id);
+const getConnectedAccountById = async (id) => {
+  const supabase = getSupabaseClient();
   
-  if (!account) {
+  const { data: account, error } = await supabase
+    .from('connected_accounts')
+    .select('*')
+    .eq('id', id)
+    .single();
+  
+  if (error) {
     throw new Error('Connected account not found');
   }
   
   return account;
 };
 
-const getConnectedAccountsByUserId = (userId) => {
-  const stmt = db.prepare('SELECT * FROM connected_accounts WHERE user_id = ? ORDER BY created_at DESC');
-  return stmt.all(userId);
+const getConnectedAccountsByUserId = async (userId) => {
+  const supabase = getSupabaseClient();
+  
+  const { data: accounts, error } = await supabase
+    .from('connected_accounts')
+    .select('*')
+    .eq('user_id', userId)
+    .order('created_at', { ascending: false });
+  
+  if (error) {
+    throw new Error(`Failed to get connected accounts: ${error.message}`);
+  }
+  
+  return accounts || [];
 };
 
-const getConnectedAccountByComposioId = (composioAccountId) => {
-  const stmt = db.prepare('SELECT * FROM connected_accounts WHERE composio_account_id = ?');
-  return stmt.get(composioAccountId);
+const getConnectedAccountByComposioId = async (composioAccountId) => {
+  const supabase = getSupabaseClient();
+  
+  const { data: account, error } = await supabase
+    .from('connected_accounts')
+    .select('*')
+    .eq('composio_account_id', composioAccountId)
+    .single();
+  
+  if (error && error.code !== 'PGRST116') {
+    throw new Error(`Failed to get connected account: ${error.message}`);
+  }
+  
+  return account;
 };
 
-const getConnectedAccountByUserAndToolkit = (userId, toolkitSlug) => {
-  const stmt = db.prepare('SELECT * FROM connected_accounts WHERE user_id = ? AND toolkit_slug = ?');
-  return stmt.get(userId, toolkitSlug);
+const getConnectedAccountByUserAndToolkit = async (userId, toolkitSlug) => {
+  const supabase = getSupabaseClient();
+  
+  const { data: account, error } = await supabase
+    .from('connected_accounts')
+    .select('*')
+    .eq('user_id', userId)
+    .eq('toolkit_slug', toolkitSlug)
+    .single();
+  
+  if (error && error.code !== 'PGRST116') {
+    throw new Error(`Failed to get connected account: ${error.message}`);
+  }
+  
+  return account;
 };
 
-const updateConnectedAccountStatus = (id, status) => {
-  const stmt = db.prepare('UPDATE connected_accounts SET status = ? WHERE id = ?');
-  stmt.run(status, id);
-  return getConnectedAccountById(id);
+const updateConnectedAccountStatus = async (id, status) => {
+  const supabase = getSupabaseClient();
+  
+  const { data: account, error } = await supabase
+    .from('connected_accounts')
+    .update({ status })
+    .eq('id', id)
+    .select()
+    .single();
+  
+  if (error) {
+    throw new Error('Connected account not found');
+  }
+  
+  return account;
 };
 
-const deleteConnectedAccount = (id) => {
-  const stmt = db.prepare('DELETE FROM connected_accounts WHERE id = ?');
-  const result = stmt.run(id);
-  return result.changes > 0;
+const deleteConnectedAccount = async (id) => {
+  const supabase = getSupabaseClient();
+  
+  const { error } = await supabase
+    .from('connected_accounts')
+    .delete()
+    .eq('id', id);
+  
+  if (error) {
+    throw new Error(`Failed to delete connected account: ${error.message}`);
+  }
+  
+  return true;
 };
 
-const deleteConnectedAccountByComposioId = (composioAccountId) => {
-  const stmt = db.prepare('DELETE FROM connected_accounts WHERE composio_account_id = ?');
-  const result = stmt.run(composioAccountId);
-  return result.changes > 0;
+const deleteConnectedAccountByComposioId = async (composioAccountId) => {
+  const supabase = getSupabaseClient();
+  
+  const { error } = await supabase
+    .from('connected_accounts')
+    .delete()
+    .eq('composio_account_id', composioAccountId);
+  
+  if (error) {
+    throw new Error(`Failed to delete connected account: ${error.message}`);
+  }
+  
+  return true;
 };
 
 module.exports = {

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { WeaveComponentProps, AskForChoiceComponent } from './types';
+import type { WeaveComponentProps, AskForChoiceComponent } from './types';
 import { ListChecks } from 'lucide-react';
 
 /**
@@ -8,6 +8,38 @@ import { ListChecks } from 'lucide-react';
 const AskForChoice: React.FC<WeaveComponentProps<AskForChoiceComponent>> = ({ config, onSubmit }) => {
   const [selected, setSelected] = useState<string[]>([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  // Debug: Log the config to understand what's being passed
+  console.log('AskForChoice: Full config received:', JSON.stringify(config, null, 2));
+
+  // Validate config and provide fallbacks
+  if (!config) {
+    console.error('AskForChoice: Config is null/undefined');
+    return (
+      <div className="bg-red-50 border border-red-200 rounded-lg p-4">
+        <p className="text-red-700">Error: No configuration provided</p>
+      </div>
+    );
+  }
+
+  if (!config.options || !Array.isArray(config.options)) {
+    console.error('AskForChoice: Options array is missing or invalid:', config.options);
+    return (
+      <div className="bg-red-50 border border-red-200 rounded-lg p-4">
+        <p className="text-red-700">Error: Invalid choice options</p>
+        <p className="text-sm text-red-600 mt-2">Expected an array of options with label and value properties</p>
+      </div>
+    );
+  }
+
+  if (config.options.length === 0) {
+    console.error('AskForChoice: Options array is empty');
+    return (
+      <div className="bg-red-50 border border-red-200 rounded-lg p-4">
+        <p className="text-red-700">Error: No choice options available</p>
+      </div>
+    );
+  }
 
   const handleToggle = (value: string) => {
     if (config.multiple) {

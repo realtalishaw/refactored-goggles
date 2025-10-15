@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { Search, Plus, CheckCircle, AlertCircle, Settings, Trash2, ArrowRight, MessageSquare, Loader2 } from 'lucide-react';
 import Sidebar from '../components/Sidebar';
-import { App, ConnectedAccount } from '../types';
+import type { App, ConnectedAccount } from '../types';
 import { useUser } from '@clerk/clerk-react';
 
 const AppsPage = () => {

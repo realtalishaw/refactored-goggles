@@ -37,9 +37,9 @@ async function loadComposioService() {
 }
 
 // Get all auth configs
-router.get('/api/auth-configs', (req, res) => {
+router.get('/api/auth-configs', async (req, res) => {
   try {
-    const authConfigs = getAllAuthConfigs();
+    const authConfigs = await getAllAuthConfigs();
     res.json({ authConfigs, total: authConfigs.length });
   } catch (error) {
     console.error('Error fetching auth configs:', error);
@@ -48,17 +48,17 @@ router.get('/api/auth-configs', (req, res) => {
 });
 
 // Get connected accounts for a user
-router.get('/api/users/:clerk_user_id/connected-accounts', (req, res) => {
+router.get('/api/users/:clerk_user_id/connected-accounts', async (req, res) => {
   try {
     const { clerk_user_id } = req.params;
     
     // Get user from our database
-    const user = getUserByClerkId(clerk_user_id);
+    const user = await getUserByClerkId(clerk_user_id);
     if (!user) {
       return res.status(404).json({ error: 'User not found' });
     }
     
-    const connectedAccounts = getConnectedAccountsByUserId(user.id);
+    const connectedAccounts = await getConnectedAccountsByUserId(user.id);
     res.json({ connectedAccounts, total: connectedAccounts.length });
   } catch (error) {
     console.error('Error fetching connected accounts:', error);
@@ -82,7 +82,7 @@ router.post('/api/users/:clerk_user_id/connect-app', async (req, res) => {
     }
     
     // Get user from our database
-    const user = getUserByClerkId(clerk_user_id);
+    const user = await getUserByClerkId(clerk_user_id);
     console.log('User found:', user);
     
     if (!user) {
@@ -91,7 +91,7 @@ router.post('/api/users/:clerk_user_id/connect-app', async (req, res) => {
     }
     
     // Check if user already has this app connected
-    const existingConnection = getConnectedAccountByUserAndToolkit(user.id, toolkit_slug);
+    const existingConnection = await getConnectedAccountByUserAndToolkit(user.id, toolkit_slug);
     console.log('Existing connection:', existingConnection);
     
     if (existingConnection) {
@@ -103,7 +103,7 @@ router.post('/api/users/:clerk_user_id/connect-app', async (req, res) => {
     const ComposioServiceInstance = await loadComposioService();
     
     // Get or create auth config
-    let authConfig = getAuthConfigByToolkitSlug(toolkit_slug);
+    let authConfig = await getAuthConfigByToolkitSlug(toolkit_slug);
     
     if (!authConfig) {
       console.log('Creating new auth config for:', toolkit_slug);
@@ -117,24 +117,60 @@ router.post('/api/users/:clerk_user_id/connect-app', async (req, res) => {
         const composioResponse = await ComposioServiceInstance.createAuthConfig(toolkit_slug);
         console.log('Composio auth config response:', composioResponse);
       
+        // Determine the correct auth scheme based on the app type
+        let authScheme = 'OAUTH2'; // Default
+        
+        // Special handling for known API key apps
+        const apiKeyApps = ['openai', 'anthropic', 'groq', 'cohere'];
+        if (apiKeyApps.includes(toolkit_slug.toLowerCase())) {
+          authScheme = 'API_KEY';
+        } else {
+          // Extract auth scheme from Composio response
+          authScheme = composioResponse.auth_config?.authScheme || 
+                      composioResponse.auth_config?.auth_scheme || 
+                      composioResponse.auth_scheme || 
+                      composioResponse.authScheme || 
+                      'OAUTH2';
+        }
+        
+        console.log('Determined auth scheme for', toolkit_slug, ':', authScheme);
+        
+        // Validate auth scheme is not null/undefined
+        if (!authScheme) {
+          console.error('Error: auth_scheme is null/undefined for', toolkit_slug);
+          throw new Error(`Failed to determine authentication scheme for ${toolkit_slug}`);
+        }
+        
         // Store in our database - handle both SDK and REST API response formats
         const authConfigData = composioResponse.auth_config ? {
           // SDK response format (existing config)
           composio_auth_config_id: composioResponse.auth_config.id,
           toolkit_slug,
           toolkit_name: toolkit_name || composioResponse.toolkit?.name || toolkit_name,
-          auth_scheme: composioResponse.auth_config.authScheme,
+          auth_scheme: authScheme,
           is_composio_managed: composioResponse.auth_config.isComposioManaged
         } : {
           // REST API response format (new config)
           composio_auth_config_id: composioResponse.auth_config?.id || composioResponse.id || composioResponse.auth_config_id,
           toolkit_slug,
           toolkit_name: toolkit_name || composioResponse.toolkit?.name || composioResponse.name || toolkit_name,
-          auth_scheme: composioResponse.auth_config?.auth_scheme || composioResponse.auth_scheme || composioResponse.authScheme || 'OAUTH2',
+          auth_scheme: authScheme,
           is_composio_managed: composioResponse.auth_config?.is_composio_managed !== undefined ? composioResponse.auth_config.is_composio_managed : (composioResponse.is_composio_managed !== undefined ? composioResponse.is_composio_managed : (composioResponse.isComposioManaged !== undefined ? composioResponse.isComposioManaged : true))
         };
         
-        authConfig = createAuthConfig(authConfigData);
+        console.log('Auth config data to be stored:', JSON.stringify(authConfigData, null, 2));
+        
+        // Validate all required fields are present
+        if (!authConfigData.composio_auth_config_id) {
+          console.error('Error: composio_auth_config_id is missing');
+          throw new Error('Failed to get Composio auth config ID');
+        }
+        if (!authConfigData.auth_scheme) {
+          console.error('Error: auth_scheme is missing');
+          throw new Error('Failed to determine authentication scheme');
+        }
+        
+        authConfig = await createAuthConfig(authConfigData);
       } catch (error) {
         console.error('Error creating auth config:', error);
         
@@ -234,7 +270,7 @@ router.get('/api/oauth/callback', async (req, res) => {
     }
     
     // Get user from our database
-    const user = getUserByClerkId(clerk_user_id);
+    const user = await getUserByClerkId(clerk_user_id);
     if (!user) {
       console.log('Error: User not found');
       return res.status(404).json({ error: 'User not found' });
@@ -246,17 +282,17 @@ router.get('/api/oauth/callback', async (req, res) => {
     console.log('Connected account authConfig:', connectedAccount.authConfig);
     console.log('Connected account auth_config_id:', connectedAccount.auth_config_id);
     
-    const authConfig = getAuthConfigByComposioId(authConfigId);
+    const authConfig = await getAuthConfigByComposioId(authConfigId);
     if (!authConfig) {
       console.log('Error: Auth config not found for:', authConfigId);
       console.log('Available auth config IDs in database:');
-      const allAuthConfigs = getAllAuthConfigs();
+      const allAuthConfigs = await getAllAuthConfigs();
       console.log(allAuthConfigs.map(ac => ac.composio_auth_config_id));
       return res.status(404).json({ error: 'Auth config not found' });
     }
     
     // Store connected account in our database
-    const newConnectedAccount = createConnectedAccount({
+    const newConnectedAccount = await createConnectedAccount({
       user_id: user.id,
       composio_account_id: connectedAccount.id,
       toolkit_slug: authConfig.toolkit_slug,
@@ -346,21 +382,21 @@ router.post('/api/oauth/callback', async (req, res) => {
     console.log('Connected account from Composio:', connectedAccount);
     
     // Get user from our database
-    const user = getUserByClerkId(finalClerkId);
+    const user = await getUserByClerkId(finalClerkId);
     if (!user) {
       console.log('Error: User not found');
       return res.status(404).json({ error: 'User not found' });
     }
     
     // Get auth config
-    const authConfig = getAuthConfigByComposioId(connectedAccount.auth_config_id);
+    const authConfig = await getAuthConfigByComposioId(connectedAccount.auth_config_id);
     if (!authConfig) {
       console.log('Error: Auth config not found for:', connectedAccount.auth_config_id);
       return res.status(404).json({ error: 'Auth config not found' });
     }
     
     // Store connected account in our database
-    const newConnectedAccount = createConnectedAccount({
+    const newConnectedAccount = await createConnectedAccount({
       user_id: user.id,
       composio_account_id: connectedAccount.id,
       toolkit_slug: authConfig.toolkit_slug,
@@ -391,7 +427,7 @@ router.delete('/api/users/:clerk_user_id/connected-accounts/:account_id', async 
     const { clerk_user_id, account_id } = req.params;
     
     // Get user from our database
-    const user = getUserByClerkId(clerk_user_id);
+    const user = await getUserByClerkId(clerk_user_id);
     console.log('User found:', user);
     
     if (!user) {
@@ -420,7 +456,7 @@ router.delete('/api/users/:clerk_user_id/connected-accounts/:account_id', async 
     console.log('Successfully disconnected from Composio');
     
     // Remove from our database
-    const deleted = deleteConnectedAccount(connectedAccount.id);
+    const deleted = await deleteConnectedAccount(connectedAccount.id);
     console.log('Delete result from database:', deleted);
     
     if (deleted) {

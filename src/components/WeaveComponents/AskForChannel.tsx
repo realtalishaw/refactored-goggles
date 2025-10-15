@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { WeaveComponentProps, AskForChannelComponent } from './types';
+import type { WeaveComponentProps, AskForChannelComponent } from './types';
 import { Hash } from 'lucide-react';
 
 /**

@@ -1,8 +1,8 @@
-const Database = require('better-sqlite3');
+const { getSupabaseClient } = require('../database/supabase.cjs');
 
 class IntegrationService {
-  constructor(db) {
-    this.db = db;
+  constructor() {
+    this.supabase = getSupabaseClient();
   }
 
   /**
@@ -10,15 +10,16 @@ class IntegrationService {
    */
   async getCachedIntegrations() {
     try {
-      const query = `
-        SELECT integration_id, slug, name, description, logo, category, raw_data, updated_at
-        FROM integrations 
-        ORDER BY name ASC
-      `;
-      
-      const rows = this.db.prepare(query).all();
+      const { data: rows, error } = await this.supabase
+        .from('integrations')
+        .select('integration_id, slug, name, description, logo, category, raw_data, updated_at')
+        .order('name', { ascending: true });
 
-      const apps = rows.map(row => ({
+      if (error) {
+        throw new Error(`Failed to get cached integrations: ${error.message}`);
+      }
+
+      const apps = (rows || []).map(row => ({
         id: row.integration_id,
         name: row.name,
         description: row.description || 'No description available',
@@ -39,18 +40,30 @@ class IntegrationService {
    */
   async isCacheFresh() {
     try {
-      const query = `
-        SELECT COUNT(*) as count, MAX(updated_at) as last_updated
-        FROM integrations
-      `;
-      
-      const row = this.db.prepare(query).get();
+      const { count, error: countError } = await this.supabase
+        .from('integrations')
+        .select('*', { count: 'exact', head: true });
 
-      if (row.count === 0) {
+      if (countError) {
+        throw new Error(`Failed to check cache freshness: ${countError.message}`);
+      }
+
+      if (count === 0) {
         return false;
       }
 
-      const lastUpdated = new Date(row.last_updated);
+      const { data: lastRow, error } = await this.supabase
+        .from('integrations')
+        .select('updated_at')
+        .order('updated_at', { ascending: false })
+        .limit(1)
+        .single();
+
+      if (error) {
+        return false;
+      }
+
+      const lastUpdated = new Date(lastRow.updated_at);
       const now = new Date();
       const hoursDiff = (now.getTime() - lastUpdated.getTime()) / (1000 * 60 * 60);
       
@@ -84,34 +97,35 @@ class IntegrationService {
    */
   async cacheIntegrations(integrations) {
     try {
-      // Start transaction
-      const transaction = this.db.transaction(() => {
-        // Clear existing cache
-        this.db.prepare('DELETE FROM integrations').run();
-        
-        // Insert new integrations
-        const insertQuery = this.db.prepare(`
-          INSERT INTO integrations (integration_id, slug, name, description, logo, category, raw_data)
-          VALUES (?, ?, ?, ?, ?, ?, ?)
-        `);
+      // Clear existing cache
+      const { error: deleteError } = await this.supabase
+        .from('integrations')
+        .delete()
+        .neq('id', '00000000-0000-0000-0000-000000000000'); // Delete all rows
 
-        integrations.forEach((integration) => {
-          const values = [
-            integration.id || integration.slug || integration.name,
-            integration.slug || integration.id,
-            integration.name || integration.title || 'Unknown App',
-            integration.description || integration.summary || null,
-            integration.logo || integration.icon || null,
-            integration.category || 'other-/-miscellaneous',
-            JSON.stringify(integration)
-          ];
+      if (deleteError) {
+        console.error('Error clearing cache:', deleteError);
+      }
+      
+      // Insert new integrations
+      const integrationsToInsert = integrations.map((integration) => ({
+        integration_id: integration.id || integration.slug || integration.name,
+        slug: integration.slug || integration.id,
+        name: integration.name || integration.title || 'Unknown App',
+        description: integration.description || integration.summary || null,
+        logo: integration.logo || integration.icon || null,
+        category: integration.category || 'other-/-miscellaneous',
+        raw_data: integration
+      }));
 
-          insertQuery.run(values);
-        });
-      });
+      const { error: insertError } = await this.supabase
+        .from('integrations')
+        .insert(integrationsToInsert);
 
-      // Execute transaction
-      transaction();
+      if (insertError) {
+        throw new Error(`Failed to cache integrations: ${insertError.message}`);
+      }
+
       console.log(`✅ Cached ${integrations.length} integrations to database`);
     } catch (error) {
       console.error('Error caching integrations:', error);
@@ -193,9 +207,15 @@ class IntegrationService {
    */
   async getIntegrationCount() {
     try {
-      const query = 'SELECT COUNT(*) as count FROM integrations';
-      const row = this.db.prepare(query).get();
-      return row.count;
+      const { count, error } = await this.supabase
+        .from('integrations')
+        .select('*', { count: 'exact', head: true });
+
+      if (error) {
+        throw new Error(`Failed to get integration count: ${error.message}`);
+      }
+
+      return count || 0;
     } catch (error) {
       throw error;
     }
@@ -206,18 +226,19 @@ class IntegrationService {
    */
   async searchIntegrations(searchTerm) {
     try {
-      const query = `
-        SELECT integration_id, slug, name, description, logo, category
-        FROM integrations 
-        WHERE name LIKE ? OR description LIKE ? OR category LIKE ?
-        ORDER BY name ASC
-      `;
-      
       const searchPattern = `%${searchTerm}%`;
       
-      const rows = this.db.prepare(query).all([searchPattern, searchPattern, searchPattern]);
+      const { data: rows, error } = await this.supabase
+        .from('integrations')
+        .select('integration_id, slug, name, description, logo, category')
+        .or(`name.ilike.${searchPattern},description.ilike.${searchPattern},category.ilike.${searchPattern}`)
+        .order('name', { ascending: true });
 
-      const apps = rows.map(row => ({
+      if (error) {
+        throw new Error(`Failed to search integrations: ${error.message}`);
+      }
+
+      const apps = (rows || []).map(row => ({
         id: row.integration_id,
         name: row.name,
         description: row.description || 'No description available',

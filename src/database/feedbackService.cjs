@@ -1,81 +1,120 @@
-const db = require('./db.cjs');
+const { getSupabaseClient } = require('./supabase.cjs');
 
 /**
  * Creates a new feedback entry
  */
 async function createFeedback(chatId, workflowId, userId, score, comment = null) {
-  const sql = `
-    INSERT INTO feedback (chat_id, workflow_id, user_id, score, comment)
-    VALUES (?, ?, ?, ?, ?)
-  `;
+  const supabase = getSupabaseClient();
   
-  const stmt = db.prepare(sql);
-  const result = stmt.run(chatId, workflowId, userId, score, comment);
+  const { data: feedback, error } = await supabase
+    .from('feedback')
+    .insert({
+      chat_id: chatId,
+      workflow_id: workflowId,
+      user_id: userId,
+      score,
+      comment
+    })
+    .select()
+    .single();
   
-  return {
-    id: result.lastInsertRowid,
-    chat_id: chatId,
-    workflow_id: workflowId,
-    user_id: userId,
-    score: score,
-    comment: comment,
-    created_at: new Date().toISOString()
-  };
+  if (error) {
+    throw new Error(`Failed to create feedback: ${error.message}`);
+  }
+  
+  return feedback;
 }
 
 /**
  * Gets feedback for a specific chat
  */
 async function getFeedbackByChatId(chatId) {
-  const sql = `
-    SELECT f.*, u.email, u.first_name, u.last_name
-    FROM feedback f
-    LEFT JOIN users u ON f.user_id = u.id
-    WHERE f.chat_id = ?
-    ORDER BY f.created_at DESC
-  `;
+  const supabase = getSupabaseClient();
   
-  const stmt = db.prepare(sql);
-  return stmt.all(chatId);
+  const { data: feedbackList, error } = await supabase
+    .from('feedback')
+    .select(`
+      *,
+      user:users(email, first_name, last_name)
+    `)
+    .eq('chat_id', chatId)
+    .order('created_at', { ascending: false });
+  
+  if (error) {
+    throw new Error(`Failed to get feedback: ${error.message}`);
+  }
+  
+  // Flatten user data to match expected format
+  return (feedbackList || []).map(f => ({
+    ...f,
+    email: f.user?.email,
+    first_name: f.user?.first_name,
+    last_name: f.user?.last_name,
+    user_id: f.user_id // Keep the original user_id as UUID
+  }));
 }
 
 /**
  * Gets all feedback
  */
 async function getAllFeedback() {
-  const sql = `
-    SELECT f.*, u.email, u.first_name, u.last_name, 
-           c.name as chat_name, w.title as workflow_title
-    FROM feedback f
-    LEFT JOIN users u ON f.user_id = u.id
-    LEFT JOIN chats c ON f.chat_id = c.id
-    LEFT JOIN workflows w ON f.workflow_id = w.id
-    ORDER BY f.created_at DESC
-  `;
+  const supabase = getSupabaseClient();
   
-  const stmt = db.prepare(sql);
-  return stmt.all();
+  const { data: feedbackList, error } = await supabase
+    .from('feedback')
+    .select(`
+      *,
+      user:users(email, first_name, last_name),
+      chat:chats(name)
+    `)
+    .order('created_at', { ascending: false });
+  
+  if (error) {
+    throw new Error(`Failed to get all feedback: ${error.message}`);
+  }
+  
+  // Flatten user and chat data
+  return (feedbackList || []).map(f => ({
+    ...f,
+    email: f.user?.email,
+    first_name: f.user?.first_name,
+    last_name: f.user?.last_name,
+    chat_name: f.chat?.name,
+    workflow_title: null, // Would need separate query for workflows
+    user_id: f.user_id // Keep the original user_id as UUID
+  }));
 }
 
 /**
  * Gets feedback statistics (count, average satisfaction)
  */
 async function getFeedbackStats() {
-  const sql = `
-    SELECT 
-      COUNT(*) as total_feedback,
-      SUM(score) as total_positive,
-      ROUND(AVG(score) * 100, 2) as satisfaction_percentage
-    FROM feedback
-  `;
+  const supabase = getSupabaseClient();
   
-  const stmt = db.prepare(sql);
-  const row = stmt.get();
+  const { data: feedbackList, error } = await supabase
+    .from('feedback')
+    .select('score');
+  
+  if (error) {
+    throw new Error(`Failed to get feedback stats: ${error.message}`);
+  }
+  
+  if (!feedbackList || feedbackList.length === 0) {
+    return {
+      total_feedback: 0,
+      total_positive: 0,
+      satisfaction_percentage: 0
+    };
+  }
+  
+  const totalFeedback = feedbackList.length;
+  const totalPositive = feedbackList.filter(f => f.score === 1).length;
+  const avgScore = feedbackList.reduce((sum, f) => sum + f.score, 0) / totalFeedback;
   
   return {
-    total_feedback: row.total_feedback || 0,
-    total_positive: row.total_positive || 0,
-    satisfaction_percentage: row.satisfaction_percentage || 0
+    total_feedback: totalFeedback,
+    total_positive: totalPositive,
+    satisfaction_percentage: Math.round(avgScore * 100 * 100) / 100
   };
 }
 
@@ -83,11 +122,18 @@ async function getFeedbackStats() {
  * Deletes feedback by ID
  */
 async function deleteFeedback(feedbackId) {
-  const sql = 'DELETE FROM feedback WHERE id = ?';
-  const stmt = db.prepare(sql);
-  const result = stmt.run(feedbackId);
+  const supabase = getSupabaseClient();
   
-  return { deleted: result.changes > 0 };
+  const { error } = await supabase
+    .from('feedback')
+    .delete()
+    .eq('id', feedbackId);
+  
+  if (error) {
+    throw new Error(`Failed to delete feedback: ${error.message}`);
+  }
+  
+  return { deleted: true };
 }
 
 module.exports = {
@@ -97,4 +143,3 @@ module.exports = {
   getFeedbackStats,
   deleteFeedback
 };
-

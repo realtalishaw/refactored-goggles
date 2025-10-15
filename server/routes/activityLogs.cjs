@@ -21,7 +21,7 @@ router.get('/api/activity-logs', async (req, res) => {
     }
 
     // Get user from database
-    const user = getUserByClerkId(clerkUserId);
+    const user = await getUserByClerkId(clerkUserId);
     if (!user) {
       return res.status(404).json({ error: 'User not found' });
     }
@@ -48,7 +48,7 @@ router.get('/api/activity-logs', async (req, res) => {
     };
 
     // Get activity logs
-    const result = getActivityLogsByUserId(user.id, options);
+    const result = await getActivityLogsByUserId(user.id, options);
 
     res.json(result);
   } catch (error) {
@@ -69,7 +69,7 @@ router.get('/api/activity-logs/:id', async (req, res) => {
     }
 
     // Get user from database
-    const user = getUserByClerkId(clerkUserId);
+    const user = await getUserByClerkId(clerkUserId);
     if (!user) {
       return res.status(404).json({ error: 'User not found' });
     }
@@ -77,7 +77,7 @@ router.get('/api/activity-logs/:id', async (req, res) => {
     const { id } = req.params;
 
     // Get activity log
-    const log = getActivityLogById(id);
+    const log = await getActivityLogById(id);
     
     if (!log) {
       return res.status(404).json({ error: 'Activity log not found' });
@@ -107,7 +107,7 @@ router.post('/api/activity-logs', async (req, res) => {
     }
 
     // Get user from database
-    const user = getUserByClerkId(clerkUserId);
+    const user = await getUserByClerkId(clerkUserId);
     if (!user) {
       return res.status(404).json({ error: 'User not found' });
     }
@@ -118,7 +118,7 @@ router.post('/api/activity-logs', async (req, res) => {
     };
 
     // Create activity log
-    const log = createActivityLog(logData);
+    const log = await createActivityLog(logData);
 
     res.status(201).json(log);
   } catch (error) {
@@ -139,7 +139,7 @@ router.put('/api/activity-logs/:id', async (req, res) => {
     }
 
     // Get user from database
-    const user = getUserByClerkId(clerkUserId);
+    const user = await getUserByClerkId(clerkUserId);
     if (!user) {
       return res.status(404).json({ error: 'User not found' });
     }
@@ -147,7 +147,7 @@ router.put('/api/activity-logs/:id', async (req, res) => {
     const { id } = req.params;
 
     // Get existing log to verify ownership
-    const existingLog = getActivityLogById(id);
+    const existingLog = await getActivityLogById(id);
     if (!existingLog) {
       return res.status(404).json({ error: 'Activity log not found' });
     }
@@ -158,7 +158,7 @@ router.put('/api/activity-logs/:id', async (req, res) => {
     }
 
     // Update activity log
-    const updatedLog = updateActivityLog(id, req.body);
+    const updatedLog = await updateActivityLog(id, req.body);
 
     res.json(updatedLog);
   } catch (error) {
@@ -179,7 +179,7 @@ router.get('/api/activity-logs/stats', async (req, res) => {
     }
 
     // Get user from database
-    const user = getUserByClerkId(clerkUserId);
+    const user = await getUserByClerkId(clerkUserId);
     if (!user) {
       return res.status(404).json({ error: 'User not found' });
     }
@@ -187,7 +187,7 @@ router.get('/api/activity-logs/stats', async (req, res) => {
     const { timeframe = 'day' } = req.query;
 
     // Get statistics
-    const stats = getActivityLogStats(user.id, timeframe);
+    const stats = await getActivityLogStats(user.id, timeframe);
 
     res.json(stats);
   } catch (error) {

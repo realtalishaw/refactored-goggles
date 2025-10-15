@@ -20,11 +20,11 @@ router.post('/api/users/sync', async (req, res) => {
     }
     
     // Check if user already exists
-    const existingUser = getUserByClerkId(clerk_user_id);
+    const existingUser = await getUserByClerkId(clerk_user_id);
     
     if (existingUser) {
       // Update existing user
-      const updatedUser = updateUser(existingUser.id, {
+      const updatedUser = await updateUser(existingUser.id, {
         email,
         first_name,
         last_name
@@ -32,7 +32,7 @@ router.post('/api/users/sync', async (req, res) => {
       res.json({ user: updatedUser, created: false });
     } else {
       // Create new user
-      const newUser = createUser({
+      const newUser = await createUser({
         clerk_user_id,
         email,
         first_name,
@@ -47,10 +47,10 @@ router.post('/api/users/sync', async (req, res) => {
 });
 
 // Get user by Clerk ID endpoint
-router.get('/api/users/:clerk_user_id', (req, res) => {
+router.get('/api/users/:clerk_user_id', async (req, res) => {
   try {
     const { clerk_user_id } = req.params;
-    const user = getUserByClerkId(clerk_user_id);
+    const user = await getUserByClerkId(clerk_user_id);
     
     if (!user) {
       return res.status(404).json({ error: 'User not found' });
@@ -73,7 +73,7 @@ router.get('/api/users/clerk/:clerkId', async (req, res) => {
       return res.status(400).json({ error: 'Clerk ID is required' });
     }
 
-    const user = getUserByClerkId(clerkId);
+    const user = await getUserByClerkId(clerkId);
     console.log('Found user:', user);
     if (!user) {
       return res.status(404).json({ error: 'User not found' });
@@ -97,13 +97,13 @@ router.post('/api/users', async (req, res) => {
     }
 
     // Check if user already exists
-    const existingUser = getUserByClerkId(clerk_user_id);
+    const existingUser = await getUserByClerkId(clerk_user_id);
     if (existingUser) {
       console.log('User already exists:', existingUser);
       return res.json(existingUser);
     }
 
-    const user = createUser({
+    const user = await createUser({
       clerk_user_id,
       email,
       first_name,

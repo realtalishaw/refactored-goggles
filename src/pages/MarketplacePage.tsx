@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Search, Filter, Star, ExternalLink, CheckCircle, Bookmark, MessageSquare, Loader2, RefreshCw } from 'lucide-react';
 import Sidebar from '../components/Sidebar';
-import { App, ComposioIntegration } from '../types';
+import type { App, ComposioIntegration } from '../types';
 import { useUser } from '@clerk/clerk-react';
 
 const MarketplacePage = () => {

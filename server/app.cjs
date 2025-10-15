@@ -19,8 +19,8 @@ const testComposioKey = process.env.COMPOSIO_API_KEY || process.env.VITE_COMPOSI
 console.log('Fallback ANTHROPIC_API_KEY exists:', !!testAnthropicKey);
 console.log('Fallback COMPOSIO_API_KEY exists:', !!testComposioKey);
 
-// Import database and user service
-const db = require('../src/database/db.cjs');
+// Import database connection
+const { connectDB } = require('../src/database/db.cjs');
 
 // Import integrations API
 const integrationsRouter = require('../src/api/integrations.cjs');
@@ -64,37 +64,55 @@ app.use('/api/feedback', feedbackRoutes);
 app.use('/api/connected-accounts', connectedAccountsRoutes);
 app.use('/api/groq', groqRoutes);
 
-// Start server
-const server = app.listen(PORT, () => {
-  console.log('='.repeat(60));
-  console.log(`✅ Server running on port ${PORT}`);
-  console.log(`📊 Health check: http://localhost:${PORT}/api/health`);
-  console.log(`🔧 Console logging: ENABLED (immediate flush)`);
-  console.log('='.repeat(60));
-  
-  // Start ngrok tunnel for webhook support (don't await in callback)
-  console.log('\n🔗 Setting up ngrok tunnel for webhook support...');
-  ngrokService.start(PORT)
-    .then(ngrokUrl => {
-      if (ngrokUrl) {
-        console.log('✅ Ngrok tunnel ready!');
-        console.log('📡 Webhook URL:', ngrokUrl);
-        console.log('🎯 Workflows with triggers will use this URL\n');
-      } else {
-        console.log('⚠️  Ngrok not available - workflows will be created without webhook triggers');
-        console.log('ℹ️  To enable webhooks, install ngrok and set NGROK_AUTH_TOKEN in .env\n');
-      }
-    })
-    .catch(error => {
-      console.error('Failed to start ngrok:', error.message);
-      console.log('⚠️  Continuing without webhook support\n');
+// Initialize database and start server
+async function startServer() {
+  try {
+    // Initialize Supabase client
+    await connectDB();
+    
+    // Start server
+    const server = app.listen(PORT, () => {
+      console.log('='.repeat(60));
+      console.log(`✅ Server running on port ${PORT}`);
+      console.log(`📊 Health check: http://localhost:${PORT}/api/health`);
+      console.log(`🔧 Console logging: ENABLED (immediate flush)`);
+      console.log('='.repeat(60));
+      
+      // Start ngrok tunnel for webhook support (don't await in callback)
+      console.log('\n🔗 Setting up ngrok tunnel for webhook support...');
+      ngrokService.start(PORT)
+        .then(ngrokUrl => {
+          if (ngrokUrl) {
+            console.log('✅ Ngrok tunnel ready!');
+            console.log('📡 Webhook URL:', ngrokUrl);
+            console.log('🎯 Workflows with triggers will use this URL\n');
+          } else {
+            console.log('⚠️  Ngrok not available - workflows will be created without webhook triggers');
+            console.log('ℹ️  To enable webhooks, install ngrok and set NGROK_AUTH_TOKEN in .env\n');
+          }
+        })
+        .catch(error => {
+          console.error('Failed to start ngrok:', error.message);
+          console.log('⚠️  Continuing without webhook support\n');
+        });
     });
-});
+    
+    return server;
+  } catch (error) {
+    console.error('❌ Failed to start server:', error);
+    process.exit(1);
+  }
+}
+
+// Start the server
+const serverPromise = startServer();
+let server;
 
 // Handle graceful shutdown
 process.on('SIGTERM', async () => {
   console.log('SIGTERM received, shutting down gracefully...');
   await ngrokService.stop();
+  server = await serverPromise;
   server.close(() => {
     console.log('Server closed');
     process.exit(0);
@@ -104,6 +122,7 @@ process.on('SIGTERM', async () => {
 process.on('SIGINT', async () => {
   console.log('\nSIGINT received, shutting down gracefully...');
   await ngrokService.stop();
+  server = await serverPromise;
   server.close(() => {
     console.log('Server closed');
     process.exit(0);

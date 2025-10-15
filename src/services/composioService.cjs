@@ -113,8 +113,18 @@ class ComposioService {
         }
       };
       
-      // Check if OAuth2 is supported (composio managed)
-      if (toolkitDetails.composio_managed_auth_schemes && 
+      // Special handling for known API key apps
+      const apiKeyApps = ['openai', 'anthropic', 'groq', 'cohere'];
+      if (apiKeyApps.includes(toolkitSlug.toLowerCase())) {
+        console.log('Using API_KEY for known API key app:', toolkitSlug);
+        authScheme = 'API_KEY';
+        
+        // Add API key auth config
+        authConfigBody.auth_config = {
+          type: 'use_custom_auth',
+          authScheme: 'API_KEY'
+        };
+      } else if (toolkitDetails.composio_managed_auth_schemes && 
           toolkitDetails.composio_managed_auth_schemes.includes('OAUTH2')) {
         console.log('Using OAuth2 (composio managed)');
         authScheme = 'OAUTH2';

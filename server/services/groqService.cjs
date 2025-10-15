@@ -73,9 +73,9 @@ class GroqService {
   /**
    * Build conversation history from database
    */
-  buildConversationHistory(chatId) {
+  async buildConversationHistory(chatId) {
     try {
-      const messages = getChatMessagesByChatId(chatId);
+      const messages = await getChatMessagesByChatId(chatId);
       
       // Convert database messages to API format
       return messages.map(msg => ({
@@ -129,7 +129,7 @@ class GroqService {
       // Add conversation history if chatId is provided and not 'default'
       let historyTokens = 0;
       if (chatId && chatId !== 'default') {
-        const history = this.buildConversationHistory(chatId);
+        const history = await this.buildConversationHistory(chatId);
         
         // Limit history to prevent token overflow
         const maxHistoryMessages = 10; // Limit to last 10 messages

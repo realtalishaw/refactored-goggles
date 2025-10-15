@@ -10,12 +10,13 @@ import MessageFeedback from '../components/MessageFeedback';
 import { ReasoningDisplay } from '../components/ReasoningDisplay';
 import { ToolCallsDisplay } from '../components/ToolCallsDisplay';
 import { ExecutedToolsDisplay } from '../components/ExecutedToolsDisplay';
-import type { ChatMessage } from '../types';
+import type { ChatMessage, App } from '../types';
 import { useUserSync } from '../hooks/useUserSync';
 import { useChatStream } from '../hooks/useChatStream';
-import { App } from '../types';
-import { transformWorkflowToVisualizerData, WorkflowVisualizerData } from '../utils/workflowTransformer';
-import { getWeaveComponent, formatComponentResponse, WeaveComponentResponse } from '../components/WeaveComponents';
+import { transformWorkflowToVisualizerData } from '../utils/workflowTransformer';
+import type { WorkflowVisualizerData } from '../utils/workflowTransformer';
+import { getWeaveComponent, formatComponentResponse } from '../components/WeaveComponents';
+import type { WeaveComponentResponse } from '../components/WeaveComponents';
 
 // Workflow Input Editor Component
 interface WorkflowInputEditorProps {
@@ -568,13 +569,10 @@ const ChatScreen = () => {
     scrollToBottom();
   }, [messages]);
 
-  // Load specific chat if chatId is provided
+  // Load specific chat if chatId is provided (UUID string)
   useEffect(() => {
     if (chatId) {
-      const chatIdNum = parseInt(chatId);
-      if (!isNaN(chatIdNum)) {
-        loadChat(chatIdNum);
-      }
+      loadChat(chatId);
     } else {
       // If no chatId, create a new chat
       createNewChat();
@@ -603,7 +601,7 @@ const ChatScreen = () => {
     // 2. We haven't processed it yet
     // 3. We have a chatId in the URL
     // 4. The currentChatId from the hook matches (chat is loaded)
-    if (savedPromptData && !hasProcessedSavedPrompt && chatId && currentChatId?.toString() === chatId) {
+    if (savedPromptData && !hasProcessedSavedPrompt && chatId && currentChatId === chatId) {
       console.log('🚀 CONDITION MET! Processing saved prompt...');
       
       try {

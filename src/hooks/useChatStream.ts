@@ -31,8 +31,8 @@ export interface ChatMessage {
 }
 
 export interface Chat {
-  id: number;
-  user_id: number;
+  id: string;
+  user_id: string;
   name: string;
   created_at: string;
   updated_at: string;
@@ -44,12 +44,12 @@ export interface UseChatStreamReturn {
   messages: ChatMessage[];
   isLoading: boolean;
   error: string | null;
-  currentChatId: number | null;
+  currentChatId: string | null;
   sessionId: string | null;
   sendMessage: (message: string, files?: File[], selectedApps?: Array<{id: string, name: string, logo?: string, slug: string}>) => Promise<void>;
   clearMessages: () => void;
-  loadChat: (chatId: number) => Promise<void>;
-  createNewChat: () => void;
+  loadChat: (chatId: string) => Promise<void>;
+  createNewChat: () => Promise<void>;
 }
 
 export const useChatStream = (): UseChatStreamReturn => {
@@ -57,7 +57,7 @@ export const useChatStream = (): UseChatStreamReturn => {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [currentChatId, setCurrentChatId] = useState<number | null>(null);
+  const [currentChatId, setCurrentChatId] = useState<string | null>(null);
   const [sessionId, setSessionId] = useState<string | null>(null);
 
   // Helper function to get user ID
@@ -198,7 +198,12 @@ export const useChatStream = (): UseChatStreamReturn => {
           const lastMessage = updated[updated.length - 1];
           if (lastMessage && lastMessage.type === 'agent') {
             lastMessage.content = chunk.response;
-            lastMessage.status = chunk.success ? 'complete' : 'error';
+            // Keep status 'running' during stream; mark 'complete' only when finish signal present
+            if (chunk.success) {
+              lastMessage.status = chunk.finish_reason ? 'complete' : 'running';
+            } else {
+              lastMessage.status = 'error';
+            }
             
             // Add reasoning tokens
             if (chunk.reasoning) {
@@ -347,7 +352,7 @@ export const useChatStream = (): UseChatStreamReturn => {
     setSessionId(null);
   }, []);
 
-  const loadChat = useCallback(async (chatId: number) => {
+  const loadChat = useCallback(async (chatId: string) => {
     if (!user) return;
     
     try {
@@ -430,12 +435,28 @@ export const useChatStream = (): UseChatStreamReturn => {
     }
   }, [user]);
 
-  const createNewChat = useCallback(() => {
+  const createNewChat = useCallback(async () => {
     setMessages([]);
     setError(null);
-    setCurrentChatId(null);
     setSessionId(null);
-  }, []);
+
+    if (!user) return;
+    try {
+      const clerkUserId = await getUserId();
+      const response = await fetch(`http://localhost:3001/api/users/${clerkUserId}/chats`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: 'New Chat' })
+      });
+      if (!response.ok) {
+        throw new Error(`Failed to create chat: ${response.status}`);
+      }
+      const chat: Chat = await response.json();
+      setCurrentChatId(chat.id);
+    } catch (error) {
+      console.error('Error creating new chat:', error);
+    }
+  }, [user]);
 
   return {
     messages,
